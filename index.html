@@ -524,6 +524,13 @@ body:not(.is-landing) .lang-btn{display:none}
 @media (max-width:420px){.landing-nav .btn-sm{font-size:13.5px;padding:8px 10px}.brand .wordmark{font-size:17px}}
 .hero-grid>*{min-width:0}
 @media (max-width:480px){.btn-lg{white-space:normal;text-align:center;line-height:1.25}}
+/* ===== PATCH N6: Progress Forecast ===== */
+.fc-card{margin-top:28px}
+.fc-card h2{font-size:19px;margin-bottom:4px}
+.fc-card .cu-rows{margin-top:12px}
+.fc-sub{white-space:normal;line-height:1.4}
+.fc-card .cu-row{align-items:flex-start}
+body[data-view="dashboard"] .app-wrap>.fc-card{order:3}
 </style>
 </head>
 <body data-view="welcome" class="is-landing">
@@ -874,4 +881,1602 @@ function ringArc(pct,size){ const p=Math.min(100,Math.max(0,Math.round(pct))); c
 function segStrip(lessons){ return '<div class="seg" role="img" aria-label="'+lessons.filter(l=>l.done).length+' of '+lessons.length+' lessons">'+lessons.map(l=>'<span class="seg-i'+(l.done?" done":"")+'"></span>').join("")+'</div>'; }
 function statCard(label,value,sub,ic){ return '<div class="card stat"><div class="stat-top">'+icon(ic)+'<span class="stat-label">'+esc(label)+'</span></div><div class="stat-value">'+esc(value)+'</div>'+(sub?'<div class="stat-sub">'+esc(sub)+'</div>':"")+'</div>'; }
 function sessionRow(s){ let a=""; if(s.status==="planned") a='<button type="button" class="icon-btn ok" data-action="session-done" data-id="'+esc(s.id)+'" aria-label="'+esc(t("aria.done"))+'">'+icon("check")+'</button><button type="button" class="icon-btn warn" data-action="session-missed" data-id="'+esc(s.id)+'" aria-label="'+esc(t("aria.missed"))+'">'+icon("clock")+'</button><button type="button" class="icon-btn" data-action="session-move" data-id="'+esc(s.id)+'" aria-label="'+esc(t("aria.move"))+'">'+icon("move")+'</button>'; else if(s.status==="done") a='<button type="button" class="icon-btn" data-action="session-undo" data-id="'+esc(s.id)+'" aria-label="'+esc(t("aria.undo"))+'">'+icon("reset")+'</button>'; else { const isPast=s.date<S.todayStr(); a=(isPast?'<span class="muted small" style="margin-right:6px">Not completed yet</span>':'')+'<button type="button" class="icon-btn ok" data-action="session-done" data-id="'+esc(s.id)+'" aria-label="'+esc(t("aria.lateDone"))+'">'+icon("check")+'</button>'; } return '<div class="session-row"><span class="dot '+colorOf(s.courseId)+'"></span><div class="session-main"><span class="session-title">'+esc(s.title)+'</span><span class="session-meta">'+s.minutes+" "+esc(t("common.min"))+" \u00B7 "+statusChip(s.status)+'</span></div><div class="session-actions">'+a+'</div></div>'; }
-function courseCard(c){ const st=S.computeStats(c); const today=S.todayStr(); const over=c.targetDate&&c.targetDate<today&&c.status==="active"; co
+function courseCard(c){ const st=S.computeStats(c); const today=S.todayStr(); const over=c.targetDate&&c.targetDate<today&&c.status==="active"; const chips=[]; if(c.isSample) chips.push(chip("sample","")); if(c.status!=="active") chips.push(statusChip(c.status)); chips.push(chip(t("common."+c.priority),"chip-pri-"+c.priority)); chips.push(chip(c.speed+"x")); const prog=c.inputMode==="lessons"?segStrip(c.lessons):ringArc(st.pct,72); return '<div class="card course-card"><div class="course-head"><span class="dot c'+(c.colorIndex%6)+'"></span><a class="course-name" href="#/course/'+esc(c.id)+'">'+esc(c.title)+'</a></div><div class="chip-row">'+chips.join("")+'</div><div class="course-body">'+prog+'<div style="flex:1"><div class="course-meta"><span>'+esc(t("dash.course.left",{t:S.fmtMin(st.remEffort)}))+'</span><span>'+st.pct+'%</span></div>'+(c.targetDate?'<div class="course-target '+(over?"text-warn":"")+'">'+icon("flag")+esc(t("dash.course.target",{date:fmtDate(c.targetDate)}))+'</div>':"")+'</div></div><div class="btn-row"><a class="btn btn-ghost btn-sm" href="#/course/'+esc(c.id)+'">'+icon("book")+esc(t("common.details"))+'</a><button type="button" class="btn btn-ghost btn-sm" data-action="quick-log" data-id="'+esc(c.id)+'">'+icon("plus")+esc(t("details.log"))+'</button><a class="btn btn-ghost btn-sm" href="#/course-edit/'+esc(c.id)+'">'+icon("pencil")+esc(t("common.edit"))+'</a></div></div>'; }
+
+function planBoardHTML(days, sessions, opts){
+  const o=opts||{}; const today=S.todayStr();
+  const total=sessions.filter(s=>s.status!=="missed").reduce((a,s)=>a+s.minutes,0);
+  const done=sessions.filter(s=>s.status==="done").reduce((a,s)=>a+s.minutes,0);
+  const pct=total>0?Math.round(100*done/total):0;
+  const todayPlanned=sessions.filter(s=>s.date===today&&s.status==="planned");
+  const hasIds=todayPlanned.length>0 && todayPlanned.every(s=>Boolean(s.id));
+  let nowId=null;
+  if(hasIds){ const sorted=todayPlanned.slice().sort((a,b)=>a.id.localeCompare(b.id)); nowId=sorted[0].id; }
+  let bi=0;
+  const cols=days.map(d=>{
+    const k=S.weekdayKey(d); const cap=o.caps?o.caps[d]:dayCap(d);
+    const list=sessions.filter(s=>s.date===d).sort((a,b)=>(a.status==="planned"?0:a.status==="done"?1:2)-(b.status==="planned"?0:b.status==="done"?1:2));
+    const isToday=d===today;
+    let firstPlannedInDay=(!hasIds && isToday);
+    const blocks=list.length?list.map(s=>{
+      bi++;
+      let cls="";
+      if(s.status==="done") cls="done";
+      else if(s.status==="missed") cls="missed";
+      else if(isToday && ((hasIds && s.id===nowId) || firstPlannedInDay)) { cls="now"; if(!hasIds && firstPlannedInDay) firstPlannedInDay=false; }
+      else if(isToday) cls="active";
+      return '<div class="pb-block '+cls+'" style="--bi:'+bi+'" title="'+esc(s.title)+'">'+s.minutes+'m</div>';
+    }).join(""):'<span class="pb-empty">\u2014</span>';
+    return '<div class="pb-col'+(isToday?" today":"")+'"><span class="pb-day">'+esc(t("daysShort."+k))+'</span><span class="pb-cap">'+cap+'m</span>'+blocks+'</div>';
+  }).join("");
+  return '<div class="planboard" id="'+(o.id||"planboard")+'"><div class="pb-head"><span class="pb-title">'+esc(o.title||t("plan.title"))+'</span><span class="pb-total">'+total+' min \u00B7 '+pct+'% done</span></div><div class="pb-line"><div class="pb-line-fill" style="transform:scaleX('+(pct/100)+')"></div></div><div class="pb-cols">'+cols+'</div></div>';
+}
+
+function previewDashboard(){ const courses=[["JavaScript Essentials",62,"c0"],["UI Design Basics",38,"c1"]]; const cc=courses.map(c=>'<div class="pv-course"><div class="pv-c-top"><span class="dot '+c[2]+'"></span><span class="pv-c-name">'+c[0]+'</span><span class="pv-c-pct">'+c[1]+'%</span></div><div class="seg">'+Array.from({length:10},(_,i)=>'<span class="seg-i'+(i<Math.round(c[1]/10)?" done":"")+'"></span>').join("")+'</div></div>').join(""); return '<div class="pv"><div class="pv-side"><div class="pv-logo">'+mark()+'<span>CoursePace</span></div><div class="pv-nav"><span class="pv-nav-item active">'+icon("home")+'Dashboard</span><span class="pv-nav-item">'+icon("calendar")+'Plan</span><span class="pv-nav-item">'+icon("clock")+'Timer</span><span class="pv-nav-item">'+icon("settings")+'Settings</span></div></div><div class="pv-main"><div class="pv-top"><div><div class="pv-h">Today</div><div class="pv-sub">2 sessions \u00B7 75 min</div></div><span class="pv-pill">'+icon("play")+'Focus 25:00</span></div><div class="pv-courses">'+cc+'</div></div></div>'; }
+function landingHTML(){
+  const feats=[["calendar","Plan","A multi-course scheduler that respects deadlines, priority, day caps and your real availability."],["reset","Track","Real progress accounting for playback speed, effort multipliers and extra practice time."],["move","Recover","Replan remaining work when life happens \u2014 without losing what you already completed."],["clock","Focus","A timer that logs completed minutes straight to the course you are studying."]].map((f,i)=>'<div class="card feature-card" data-reveal style="--i:'+i+'"><div class="feature-ic">'+icon(f[0])+'</div><h3>'+esc(f[1])+'</h3><p>'+esc(f[2])+'</p></div>').join("");
+  const steps=[["01","Add your courses","Paste a total duration or a list of lesson times. Set speed, effort and any deadline."],["02","Set your availability","Pick how many minutes you have per weekday and exclude the days you cannot study."],["03","Follow your plan","Study the blocks. Mark sessions complete. Replan when the week changes."]].map(s=>'<div class="step-ed" data-reveal><span class="step-num-serif">'+s[0]+'</span><div><h3>'+esc(s[1])+'</h3><p>'+esc(s[2])+'</p></div></div>').join("");
+  const faqs=[["Is my data uploaded anywhere?","No. Everything lives in your browser on this device. No accounts, no servers, no tracking."],["How does the scheduler decide what to study first?","It weighs priority and deadline urgency, then fills each day up to your available minutes with 25\u201360 minute blocks."],["What do the effort multipliers mean?","They add room for pauses, rewinds and note-taking on top of pure watch time. 1.0x is watching only."],["Can I use it without internet?","Yes. Once loaded it runs fully offline in the tab. Your data stays local."],["What if I miss a day?","Past sessions become missed automatically. Replan and the schedule rebuilds around what is left."],["What happens if I clear my browser data?","Local data is removed. Export a JSON backup from Settings first if you want to keep it."]].map(f=>'<details class="faq"><summary>'+esc(f[0])+'<span class="faq-ic">'+icon("plus")+'</span></summary><p>'+esc(f[1])+'</p></details>').join("");
+  const sampleDays=S.weekRange(S.todayStr()).days;
+  const sampleSessions=[{date:sampleDays[0],minutes:30,status:"done",title:"JS"},{date:sampleDays[1],minutes:30,status:"done",title:"JS"},{date:sampleDays[1],minutes:30,status:"planned",title:"UI"},{date:sampleDays[2],minutes:30,status:"planned",title:"JS"},{date:sampleDays[3],minutes:30,status:"planned",title:"UI"},{date:sampleDays[3],minutes:30,status:"planned",title:"JS"},{date:sampleDays[5],minutes:45,status:"planned",title:"JS"},{date:sampleDays[5],minutes:30,status:"planned",title:"UI"}];
+  const caps={}; sampleDays.forEach(d=>caps[d]=dayCap(d));
+  const email=state.settings.contactEmail; const contact=email?'<a href="mailto:'+esc(email)+'">'+esc(email)+'</a>':'<span class="muted">Contact coming soon.</span>';
+  return `
+  <section class="hero"><div class="wrap hero-grid">
+    <div>
+      <span class="hero-eyebrow" data-reveal>Self-paced learning planner</span>
+      <h1 class="hero-title" data-reveal><span class="line"><span class="line-in" style="--i:0">Your learning,</span></span><span class="line"><span class="line-in" style="--i:1">on a timeline</span></span><span class="line"><span class="line-in" style="--i:2">that <span class="accent">works.</span></span></span></h1>
+      <p class="hero-sub" data-reveal style="--i:3">CoursePace shapes your online courses around the week you actually have \u2014 and reshapes itself when the week changes. No accounts. No cloud. No hype.</p>
+      <div class="hero-cta" data-reveal style="--i:4"><a class="btn btn-primary btn-lg" href="#/course-new" data-magnetic>Start planning${icon("arrow")}</a><button type="button" class="btn btn-secondary btn-lg" data-action="load-sample">Try with sample data</button></div>
+    </div>
+    <div class="hero-panel" data-reveal style="--i:2">${mark()}<p class="hero-panel-line">Available time becomes a schedule. Progress becomes a finish line.</p><div class="hero-panel-stat"><div><strong>7.5h</strong><span>per week</span></div><div><strong>14d</strong><span>to finish</span></div><div><strong>100%</strong><span>local</span></div></div></div>
+  </div></section>
+  <section class="showcase" id="showcase"><div class="showcase-sticky"><div class="wrap showcase-head" data-reveal><span class="kicker">The product</span><h2>A planner you can actually keep.</h2></div><div class="showcase-stage"><div class="showcase-bg" aria-hidden="true"></div><div class="showcase-frame" id="showcase-frame">${previewDashboard()}</div><div class="float-card fc1" data-speed="1.2">${icon("clock")}<div><strong>12.4h</strong><span>remaining</span></div></div><div class="float-card fc2" data-speed="0.8">${icon("check")}<div><strong>5 sessions</strong><span>this week</span></div></div><div class="float-card fc3" data-speed="1.5">${icon("flag")}<div><strong>Dec 27</strong><span>est. finish</span></div></div></div></div></section>
+  <section class="section alt"><div class="wrap grid-2c"><div data-reveal><span class="kicker">The problem</span><h2>Most planners assume your week is fixed. It isn't.</h2></div><div data-reveal style="--i:1"><p class="lead">Balancing several online courses is hard enough before a missed day breaks your plan.</p><div class="problem-list"><div class="problem-item">Multiple courses compete for the same limited time.</div><div class="problem-item">Deadlines, availability and priorities change week to week.</div><div class="problem-item">When you miss a day, most plans become useless.</div></div></div></div></section>
+  <section class="section" id="features"><div class="wrap"><div class="section-head" data-reveal><span class="kicker">Core features</span><h2>Four things a real learning planner needs.</h2></div><div class="feature-grid">${feats}</div></div></section>
+  <section class="section alt" id="how"><div class="wrap"><div class="section-head" data-reveal><span class="kicker">Method</span><h2>Three steps. No setup that does not matter.</h2></div><div class="steps-ed">${steps}</div></div></section>
+  <section class="section"><div class="wrap"><div class="section-head" data-reveal><span class="kicker">The learning plan</span><h2>Watch available time become a week.</h2><p class="lead">Blocks arrange themselves into your days. The active session is highlighted. Progress moves the line.</p></div><div data-reveal>${planBoardHTML(sampleDays,sampleSessions,{caps,title:"Sample week",id:"landing-plan"})}</div></div></section>
+  <section class="section alt" id="faq"><div class="wrap narrow"><div class="section-head" data-reveal><span class="kicker">FAQ</span><h2>Straight answers.</h2></div><div class="faq-list" data-reveal>${faqs}</div></div></section>
+  <section class="cta-final"><div class="wrap cta-inner" data-reveal><h2>Build my first learning plan.</h2><p>No account. No cloud. Just a realistic plan that respects your week.</p><a class="btn btn-inverse btn-lg" href="#/course-new" data-magnetic>Start planning${icon("arrow")}</a></div></section>
+  <footer class="site-footer"><div class="wrap footer-grid"><div><div class="footer-brand">${mark()}<span class="wordmark">Course<em>Pace</em></span></div><p class="muted small">Free, local, yours.</p></div><nav class="footer-nav" aria-label="Product"><a href="#/dashboard">Dashboard</a><a href="#/plan">Weekly plan</a><a href="#/settings">Settings</a></nav><nav class="footer-nav" aria-label="Learn"><a href="#how">How it works</a><a href="#faq">FAQ</a><div>${contact}</div></nav></div><div class="wrap footer-base muted small">\u00A9 CoursePace. No accounts. No cloud. No tracking.</div></footer>`;
+}
+
+function dashboardHTML(){
+  const today=S.todayStr(); const week=S.weekRange(today);
+  const active=state.courses.filter(c=>c.status==="active");
+  const stats=state.courses.map(c=>({c,st:S.computeStats(c)}));
+  const remMin=stats.filter(x=>x.c.status!=="completed").reduce((a,x)=>a+x.st.remEffort,0);
+  const totEff=stats.reduce((a,x)=>a+x.st.totalEffort,0); const remAll=stats.reduce((a,x)=>a+x.st.remEffort,0);
+  const overall=totEff>0?Math.round(100*(1-remAll/totEff)):0;
+  const todaySessions=state.sessions.filter(s=>s.date===today);
+  const doneToday=todaySessions.filter(s=>s.status==="done").reduce((a,s)=>a+s.minutes,0);
+  const weekSessions=state.sessions.filter(s=>s.date>=week.start&&s.date<=week.end);
+  const deadlines=active.filter(c=>c.targetDate).sort((a,b)=>a.targetDate<b.targetDate?-1:1);
+  let dl=t("dash.deadline.none"), dlSub="";
+  if(deadlines[0]){ const d=deadlines[0].targetDate; const diff=S.diffDays(today,d); dl=diff<0?t("dash.deadline.overdue",{n:-diff}):diff===0?t("dash.deadline.today"):t("dash.deadline.in",{n:diff,date:fmtDate(d)}); dlSub=deadlines[0].title; }
+  const weekDoneCount=weekSessions.filter(s=>s.status==="done").length;
+  const weekDoneMin=weekSessions.filter(s=>s.status==="done").reduce((a,s)=>a+s.minutes,0);
+  const plannedSessions=state.sessions.filter(s=>s.status==="planned"&&s.date>=today);
+  const nextPlanned=plannedSessions.slice().sort((a,b)=>a.date.localeCompare(b.date))[0]||null;
+  const todayList=todaySessions.length
+    ? todaySessions.slice().sort((a,b)=>(a.status==="done"?1:0)-(b.status==="done"?1:0)||a.id.localeCompare(b.id)).map(sessionRow).join("")
+    : (plannedSessions.length>0 && nextPlanned
+        ? `<div class="empty"><p class="muted">${esc(t("dash.today.rest"))}</p><p class="muted small">Next: ${fmtDateLong(nextPlanned.date)} \u00B7 ${nextPlanned.minutes} min \u00B7 ${esc(nextPlanned.title)}</p></div>`
+        : `<div class="empty"><p class="muted">${esc(t("dash.today.empty"))}</p><div class="btn-row" style="justify-content:center"><button type="button" class="btn btn-primary" data-action="replan">${icon("reset")}${esc(t("dash.today.generate"))}</button></div></div>`);
+
+  return `
+  <div class="app-wrap">
+    <div class="page-head">
+      <div>
+        <h1>${esc(t("dash.title"))}</h1>
+        <p class="muted">${esc(t("dash.sub"))}</p>
+      </div>
+      <a class="btn btn-primary btn-sm" href="#/course-new">${icon("plus")}${esc(t("nav.add"))}</a>
+    </div>
+    ${!persistent?`<div class="banner no-print">${icon("alert")}<div style="flex:1">${esc(t("banner.memory"))}</div><button type="button" class="btn btn-sm btn-primary" data-action="export-json">${icon("download")}Export JSON</button></div>`:""}
+    <div class="metrics">
+      <div class="metric metric-active">
+        <span class="metric-label">${esc(t("dash.stat.active"))}</span>
+        <span class="big-count" data-count="${active.length}">${active.length}</span>
+        <div class="pips">
+          ${state.courses.slice(0,8).map(c=>{const st=S.computeStats(c);return `<span class="pip ${c.status==="active"?"on":""}" style="height:${Math.max(6,Math.round(st.pct*0.22))}px" title="${esc(c.title)}"></span>`;}).join("")}
+        </div>
+      </div>
+      <div class="metric metric-remaining">
+        <span class="metric-label">${esc(t("dash.stat.remaining"))}</span>
+        <span class="big-time">${esc(S.fmtMin(remMin))}</span>
+        <span class="sub">${esc(dl)}${dlSub?" \u00B7 "+esc(dlSub):""}</span>
+      </div>
+      <div class="metric metric-progress">
+        <span class="metric-label">${esc(t("dash.stat.progress"))}</span>
+        <div class="ringwrap">
+          ${ringArc(overall,72)}
+          <span class="note">${esc(t("dash.stat.weekVal",{n:weekDoneCount,m:S.fmtMin(weekDoneMin)}))}</span>
+        </div>
+      </div>
+    </div>
+    <section class="section-tight">
+      <h2>${esc(t("dash.today.title"))}</h2>
+      <div class="card today-card">
+        ${todayList}
+      </div>
+      ${todaySessions.length?`<p class="muted small" style="margin-top:8px">${esc(t("dash.today.doneToday",{m:S.fmtMin(doneToday)}))}</p>`:""}
+    </section>
+    <section class="section-tight">
+      <h2>${esc(t("dash.courses.title"))}</h2>
+      ${state.courses.length
+        ? `<div class="grid-2">${state.courses.map(courseCard).join("")}</div>`
+        : `<div class="card empty"><h3>${esc(t("dash.courses.empty.title"))}</h3><p class="muted">${esc(t("dash.courses.empty.d"))}</p><div class="btn-row" style="justify-content:center"><a class="btn btn-primary" href="#/course-new">${icon("plus")}${esc(t("nav.add"))}</a><button type="button" class="btn btn-secondary" data-action="load-sample">Try with sample data</button></div></div>`
+      }
+    </section>
+    ${weekSessions.length?`
+    <section class="section-tight">
+      <h2>${esc(t("dash.chart.title"))}</h2>
+      <p class="muted small" style="margin-bottom:12px">${esc(t("dash.chart.hint"))}</p>
+      ${planBoardHTML(week.days,weekSessions,{title:t("dash.chart.title"),id:"dash-plan"})}
+    </section>`:""}
+  </div>`;
+}
+
+/* ==== WIZARD ==== */
+let wizard={active:false,step:1,data:null};
+function defaultWizardData(){
+  const onboarded = state && state.settings && state.settings.onboarded === true;
+  if(!onboarded){
+    const wk = {}; S.WEEK_ORDER.forEach(k => wk[k] = 30);
+    return { title:"", provider:"", structure:"total", remainingH:0, remainingM:0, completedH:0, completedM:0, lessonsText:"", completedLessons:0, amountPerDay:30, daysMode:"everyday", weekly: wk, speed:1, effort:1, practiceMin:0, targetDate:"", priority:"medium", status:"active" };
+  }
+  const s = (state && state.settings && state.settings.weekly) ? state.settings.weekly : {mon:30,tue:30,wed:30,thu:30,fri:30,sat:30,sun:30};
+  const anyPositive = S.WEEK_ORDER.some(k => (Number(s[k])||0) > 0);
+  const wk = {}; S.WEEK_ORDER.forEach(k => wk[k] = anyPositive ? Math.max(0, Math.min(720, Number(s[k])||0)) : 30);
+  const allEqual = S.WEEK_ORDER.every(k => wk[k] === wk.mon);
+  const weekdaysOnly = ["mon","tue","wed","thu","fri"].every(k => wk[k] === wk.mon) && wk.sat === 0 && wk.sun === 0;
+  const mode = allEqual ? "everyday" : (weekdaysOnly ? "weekdays" : "custom");
+  return { title:"", provider:"", structure:"total", remainingH:0, remainingM:0, completedH:0, completedM:0, lessonsText:"", completedLessons:0, amountPerDay: wk.mon || 30, daysMode: mode, weekly: wk, speed:1, effort:1, practiceMin:0, targetDate:"", priority:"medium", status:"active" };
+}
+function wizardCanContinue(){ const d=wizard.data; if(!d) return false; if(wizard.step===1) return d.title.trim().length>0; if(wizard.step===2){ if(d.structure==="lessons") return S.parseLessonLines(d.lessonsText||"").lessons.length>0; return ((Number(d.remainingH)||0)*60+(Number(d.remainingM)||0))>0; } return true; }
+function wizardSetDaysMode(mode){ const d=wizard.data; d.daysMode=mode; if(mode==="everyday"){ S.WEEK_ORDER.forEach(k=>d.weekly[k]=d.amountPerDay); } else if(mode==="weekdays"){ d.weekly={mon:d.amountPerDay,tue:d.amountPerDay,wed:d.amountPerDay,thu:d.amountPerDay,fri:d.amountPerDay,sat:0,sun:0}; } }
+function wizardHTML(){
+  if(!wizard.active){ wizard.active=true; wizard.step=1; wizard.data=defaultWizardData(); }
+  const step=wizard.step; const d=wizard.data; const can=wizardCanContinue();
+  const hint = !can ? (step===1?"Enter a course title to continue":"Enter remaining time or paste lessons") : "";
+  const nextTitleAttr = !can ? esc(step===1?"Enter a course title to continue":"Enter remaining time or a lesson list") : "";
+  return '<div class="app-wrap wizard-wrap" role="region" aria-label="Step '+step+' of 3"><div class="wizard-progress" aria-live="polite"><span class="wizard-dot '+(step>1?"done":step===1?"current":"")+'"></span><span class="wizard-dot-line"></span><span class="wizard-dot '+(step>2?"done":step===2?"current":"")+'"></span><span class="wizard-dot-line"></span><span class="wizard-dot '+(step===3?"current":"")+'"></span><span class="wizard-step-label">Step '+step+' of 3</span></div><div class="wizard-step-body">'+(step===1?wizardStep1(d):step===2?wizardStep2(d):wizardStep3(d))+'</div><div class="wizard-nav">'+(step>1?'<button type="button" class="btn btn-ghost" data-action="wizard-back">'+esc(t("common.back"))+'</button>':"")+'<div style="flex:1"></div>'+(step<3?'<button type="button" class="btn btn-primary" data-action="wizard-next" '+(!can?"disabled":"")+' title="'+nextTitleAttr+'">Continue'+icon("arrow")+'</button>':'<button type="button" class="btn btn-primary" data-action="wizard-create">'+icon("check")+'Create plan</button>')+'</div>'+(hint?'<p class="muted small" style="margin-top:8px;text-align:right">'+esc(hint)+'</p>':"")+'</div>'; }
+function wizardStep1(d){ return '<div class="wizard-question">What are you learning?</div><p class="wizard-sub">Just a title to start. You can add more details later.</p><div class="field"><label class="label" for="wz-title">Course title</label><input type="text" id="wz-title" maxlength="80" value="'+esc(d.title)+'" placeholder="e.g. JavaScript Essentials" data-input="wizard" data-key="title" autocomplete="off" /></div><div class="field" style="margin-top:16px"><label class="label" for="wz-provider">Where is it from? <span class="muted">(optional)</span></label><input type="text" id="wz-provider" maxlength="60" value="'+esc(d.provider)+'" placeholder="e.g. Coursera, YouTube, Udemy" data-input="wizard" data-key="provider" autocomplete="off" /></div><fieldset style="margin-top:20px"><legend class="label">How is it structured?</legend><div class="wizard-choice-group wizard-choice-row"><button type="button" class="choice-card '+(d.structure==="total"?"selected":"")+'" data-action="wizard-set" data-key="structure" data-value="total"><span class="choice-title">Video course</span><span class="choice-hint">One total duration — most common</span></button><button type="button" class="choice-card '+(d.structure==="lessons"?"selected":"")+'" data-action="wizard-set" data-key="structure" data-value="lessons"><span class="choice-title">Individual lessons</span><span class="choice-hint">Paste a list of lesson durations</span></button></div></fieldset>'; }
+function wizardStep2(d){ if(d.structure==="lessons") return '<div class="wizard-question">Paste your lesson durations</div><p class="wizard-sub">One duration per line. Use M:SS or H:MM:SS.</p><div class="field"><label class="label" for="wz-lessons">Lessons</label><textarea id="wz-lessons" placeholder="12:30\n35:00\n1:15:00" data-input="wizard" data-key="lessonsText">'+esc(d.lessonsText)+'</textarea><p class="hint">Blank lines are ignored.</p></div><div class="field" style="margin-top:16px"><label class="label" for="wz-completed-lessons">Completed lessons (count)</label><input type="number" id="wz-completed-lessons" min="0" max="1000" value="'+d.completedLessons+'" data-input="wizard-num" data-key="completedLessons" /></div>'; const presets=[{h:3,label:"Under 5 hours"},{h:8,label:"5 to 10 hours"},{h:15,label:"10 to 20 hours"},{h:25,label:"More than 20 hours"}]; return '<div class="wizard-question">How much time is left?</div><p class="wizard-sub">A rough estimate is fine. You can refine it later.</p><div class="wizard-choice-group">'+presets.map(p=>'<button type="button" class="choice-card '+((Number(d.remainingH)===p.h&&Number(d.remainingM)===0)?"selected":"")+'" data-action="wizard-preset-remaining" data-h="'+p.h+'"><span class="choice-title">'+p.label+'</span></button>').join("")+'</div><div class="field" style="margin-top:16px"><label class="label">Or enter exact time</label><div class="inline-row"><input type="number" id="wz-rem-h" min="0" max="999" value="'+d.remainingH+'" placeholder="0" data-input="wizard-num" data-key="remainingH" /><span class="muted">hours</span><input type="number" id="wz-rem-m" min="0" max="59" value="'+d.remainingM+'" placeholder="0" data-input="wizard-num" data-key="remainingM" /><span class="muted">minutes</span></div></div><div class="field" style="margin-top:20px"><label class="label">Already completed some?</label><div class="inline-row"><input type="number" id="wz-comp-h" min="0" max="999" value="'+d.completedH+'" placeholder="0" data-input="wizard-num" data-key="completedH" /><span class="muted">hours</span><input type="number" id="wz-comp-m" min="0" max="59" value="'+d.completedM+'" placeholder="0" data-input="wizard-num" data-key="completedM" /><span class="muted">minutes</span></div><p class="hint">We will add this to what is left to get the total.</p></div>'; }
+function wizardStep3(d){ const moreOpts='<details class="more-options" style="margin-top:24px"><summary>More options (speed, effort, deadline, priority)</summary><div class="form" style="margin-top:16px"><div class="grid-2"><div class="field"><label class="label">Playback speed</label><select data-input="wizard-num" data-key="speed">'+S.SPEEDS.map(v=>'<option value="'+v+'" '+(Number(d.speed)===v?"selected":"")+'>'+v+'x</option>').join("")+'</select></div><div class="field"><label class="label">How hard is this course for you?</label><select data-input="wizard-num" data-key="effort"><option value="1" '+(Number(d.effort)===1?"selected":"")+'>Just watch (1.0x)</option><option value="1.25" '+(Number(d.effort)===1.25?"selected":"")+'>Watch and take notes (1.25x)</option><option value="1.5" '+(Number(d.effort)===1.5?"selected":"")+'>Watch, take notes, and practice (1.5x)</option><option value="2" '+(Number(d.effort)===2?"selected":"")+'>Deep study — slow and thorough (2.0x)</option></select></div></div><div class="field"><label class="label">Extra practice time (minutes)</label><input type="number" min="0" max="6000" value="'+d.practiceMin+'" data-input="wizard-num" data-key="practiceMin" /></div><div class="grid-2"><div class="field"><label class="label">Target finish date (optional)</label><input type="date" value="'+d.targetDate+'" data-input="wizard" data-key="targetDate" /></div><div class="field"><label class="label">Priority</label><select data-input="wizard" data-key="priority">'+["high","medium","low"].map(p=>'<option value="'+p+'" '+(d.priority===p?"selected":"")+'>'+esc(t("common."+p))+'</option>').join("")+'</select></div></div><div class="field"><label class="label">Status</label><select data-input="wizard" data-key="status">'+["active","paused"].map(s=>'<option value="'+s+'" '+(d.status===s?"selected":"")+'>'+esc(t("common."+s))+'</option>').join("")+'</select></div></div></details>'; return '<div class="wizard-question">When can you study?</div><p class="wizard-sub">These are starting points — you can always refine them later in Settings.</p><div class="field"><label class="label" for="wz-amount">Minutes per day</label><input type="number" id="wz-amount" min="5" max="720" value="'+d.amountPerDay+'" data-input="wizard-num" data-key="amountPerDay" /></div><fieldset style="margin-top:16px"><legend class="label">Which days?</legend><div class="wizard-choice-group wizard-choice-row"><button type="button" class="choice-card '+(d.daysMode==="everyday"?"selected":"")+'" data-action="wizard-days-mode" data-mode="everyday"><span class="choice-title">Every day</span></button><button type="button" class="choice-card '+(d.daysMode==="weekdays"?"selected":"")+'" data-action="wizard-days-mode" data-mode="weekdays"><span class="choice-title">Weekdays</span></button><button type="button" class="choice-card '+(d.daysMode==="custom"?"selected":"")+'" data-action="wizard-days-mode" data-mode="custom"><span class="choice-title">Choose my days</span></button></div>'+(d.daysMode==="custom"?'<div class="week-inputs" style="margin-top:12px">'+S.WEEK_ORDER.map(k=>'<div class="day-input"><label class="label small">'+esc(dayLabel(k))+'</label><input type="number" min="0" max="720" value="'+(d.weekly[k]||0)+'" data-input="wizard-weekly" data-key="'+k+'" /></div>').join("")+'</div>':"")+'</fieldset>'+moreOpts; }
+function wizardInputUpdate(el){ if(!wizard.active) return; const key=el.dataset.key, type=el.dataset.input; if(!key) return; if(type==="wizard-weekly"){ wizard.data.weekly[key]=Math.max(0,Math.min(720,parseInt(el.value,10)||0)); } else if(type==="wizard-num"){ wizard.data[key]=Number(el.value)||0; if(key==="amountPerDay"){ wizardSetDaysMode(wizard.data.daysMode); } } else { wizard.data[key]=el.value; } const btn=document.querySelector('[data-action="wizard-next"]'); if(btn){ const can=wizardCanContinue(); btn.disabled=!can; btn.title=can?"":(wizard.step===1?"Enter a course title to continue":"Enter remaining time or a lesson list to continue"); } }
+function wizardCreate(){ const d=wizard.data; const title=(d.title||"").trim(); if(!title){ toast("Title is required.","error"); return; } let totalSec=0,completedSec=0,lessons=[]; if(d.structure==="total"){ const remSec=(Number(d.remainingH)||0)*3600+(Number(d.remainingM)||0)*60; const compSec=(Number(d.completedH)||0)*3600+(Number(d.completedM)||0)*60; totalSec=remSec+compSec; completedSec=compSec; if(totalSec<=0){ toast("Please enter a duration.","error"); return; } } else { const parsed=S.parseLessonLines(d.lessonsText||""); if(parsed.errors.length){ toast("Lesson list has errors.","error"); return; } if(parsed.lessons.length===0){ toast("Add at least one lesson.","error"); return; } lessons=parsed.lessons.map((sec,i)=>({sec,done:i<Number(d.completedLessons||0)})); totalSec=lessons.reduce((a,l)=>a+l.sec,0); } const targetDate=d.targetDate&&S.isValidDateStr(d.targetDate)?d.targetDate:null; let weekly={...d.weekly}; if(d.daysMode==="everyday"){ S.WEEK_ORDER.forEach(k=>weekly[k]=d.amountPerDay); } else if(d.daysMode==="weekdays"){ weekly={mon:d.amountPerDay,tue:d.amountPerDay,wed:d.amountPerDay,thu:d.amountPerDay,fri:d.amountPerDay,sat:0,sun:0}; } const course={id:S.uid(),title,provider:(d.provider||"").trim(),inputMode:d.structure,totalSec:Math.min(3600000,Math.max(1,totalSec)),completedSec:Math.min(totalSec,Math.max(0,completedSec)),lessons,partialSec:0,speed:Number(d.speed)||1,practiceMin:Number(d.practiceMin)||0,practiceDoneMin:0,effort:Number(d.effort)||1,targetDate,priority:d.priority||"medium",status:d.status||"active",colorIndex:state.courses.length%6,isSample:false,createdAt:Date.now(),updatedAt:Date.now()}; state.courses.push(course); state.settings.weekly=weekly; if(!state.settings.onboarded) state.settings.onboarded=true; const res=S.regenerate(state,S.todayStr()); wizard.active=false; persist(); const today=S.todayStr(); const todayCount=state.sessions.filter(s=>s.date===today&&s.status==="planned").length; const firstPlanned=state.sessions.filter(s=>s.status==="planned"&&s.date>=today).sort((a,b)=>a.date.localeCompare(b.date))[0]; if(res.entries.length===0){ const why=(state.planMeta.warnings||[]).find(w=>w.type==="no-days"); toast(why?"Plan saved. No sessions were scheduled — every weekday is set to 0 or excluded.":"Plan saved. No sessions could be scheduled.","warn"); } else if(todayCount===0 && firstPlanned){ toast("Plan saved. "+res.entries.length+" session(s) scheduled, first on "+fmtDateLong(firstPlanned.date)+".","success"); } else { toast("Plan saved. "+todayCount+" session(s) today.","success"); } location.hash="#/dashboard"; }
+
+function initCourseDraft(courseId){
+  const isEdit=Boolean(courseId);
+  const c=isEdit?courseById(courseId):null;
+  if(isEdit&&!c) return false;
+  editingId=courseId||null;
+  formErrors=null;
+  if(isEdit){
+    formDraft={
+      title:c.title,
+      mode:c.inputMode,
+      totalH:String(Math.floor((c.totalSec||0)/3600)),
+      totalM:String(Math.floor(((c.totalSec||0)%3600)/60)),
+      completed:`${Math.floor((c.completedSec||0)/3600)}:${String(Math.floor(((c.completedSec||0)%3600)/60)).padStart(2,"0")}`,
+      lessons:(c.lessons||[]).map(l=>{const h=Math.floor(l.sec/3600),m=Math.floor((l.sec%3600)/60),s=l.sec%60;return h>0?`${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`:`${m}:${String(s).padStart(2,"0")}`;}).join("\n"),
+      completedLessons:String((c.lessons||[]).filter(l=>l.done).length),
+      speed:String(c.speed),
+      effort:String(c.effort),
+      practice:String(c.practiceMin||0),
+      targetDate:c.targetDate||"",
+      priority:c.priority,
+      status:c.status
+    };
+  } else {
+    formDraft={title:"",mode:"total",totalH:"1",totalM:"0",completed:"0:00",lessons:"",completedLessons:"0",speed:"1",effort:"1",practice:"0",targetDate:"",priority:"medium",status:"active"};
+  }
+  return true;
+}
+
+function collectCourseForm(){
+  if(!formDraft) return;
+  const g=id=>document.getElementById(id);
+  if(g("cf-title")) formDraft.title=g("cf-title").value;
+  const m=document.querySelector('input[name="cf-mode"]:checked');
+  if(m) formDraft.mode=m.value;
+  if(g("cf-total-h")) formDraft.totalH=g("cf-total-h").value;
+  if(g("cf-total-m")) formDraft.totalM=g("cf-total-m").value;
+  if(g("cf-completed")) formDraft.completed=g("cf-completed").value;
+  if(g("cf-lessons")) formDraft.lessons=g("cf-lessons").value;
+  if(g("cf-completed-lessons")) formDraft.completedLessons=g("cf-completed-lessons").value;
+  if(g("cf-speed")) formDraft.speed=g("cf-speed").value;
+  if(g("cf-effort")) formDraft.effort=g("cf-effort").value;
+  if(g("cf-practice")) formDraft.practice=g("cf-practice").value;
+  if(g("cf-target")) formDraft.targetDate=g("cf-target").value;
+  if(g("cf-priority")) formDraft.priority=g("cf-priority").value;
+  if(g("cf-status")) formDraft.status=g("cf-status").value;
+}
+
+function courseFormHTML(courseId){
+  if(!courseId){ return wizardHTML(); }
+  const isEdit=Boolean(courseId);
+  if(!formDraft||editingId!==(courseId||null)){ if(!initCourseDraft(courseId)) return `<div class="app-wrap"><div class="card empty"><h3>Course not found</h3><a class="btn btn-primary" href="#/dashboard">${esc(t("common.back"))}</a></div></div>`; }
+  const d=formDraft, err=formErrors||{}, errKeys=Object.keys(err);
+  return `
+  <div class="app-wrap">
+    <div class="page-head">
+      <div><h1>${esc(isEdit?t("form.edit.title"):t("form.add.title"))}</h1></div>
+      <a class="btn btn-ghost btn-sm" href="#/dashboard">${esc(t("common.cancel"))}</a>
+    </div>
+    ${errKeys.length?`<div class="error-box"><strong>${esc(t("form.err.summary"))}</strong><ul>${errKeys.map(k=>`<li>${esc(err[k])}</li>`).join("")}</ul></div>`:""}
+    <form id="course-form" class="form" novalidate>
+      <div class="field">
+        <label class="label" for="cf-title">${esc(t("form.title"))}</label>
+        <input type="text" id="cf-title" maxlength="80" value="${esc(d.title)}" placeholder="${esc(t("form.title.ph"))}" autocomplete="off" />
+      </div>
+      <fieldset>
+        <legend class="label">${esc(t("form.mode"))}</legend>
+        <label class="radio"><input type="radio" name="cf-mode" value="total" data-change="cf-mode" ${d.mode==="total"?"checked":""} /><span>${esc(t("form.mode.total"))}</span></label>
+        <label class="radio"><input type="radio" name="cf-mode" value="lessons" data-change="cf-mode" ${d.mode==="lessons"?"checked":""} /><span>${esc(t("form.mode.lessons"))}</span></label>
+        <p class="hint">${esc(t("form.mode.hint"))}</p>
+      </fieldset>
+      <div data-mode-show="total" ${d.mode==="total"?"":"hidden"}>
+        <div class="grid-2">
+          <div class="field">
+            <label class="label" for="cf-total-h">${esc(t("form.hours"))}</label>
+            <input type="number" id="cf-total-h" min="0" max="999" value="${esc(d.totalH)}" />
+          </div>
+          <div class="field">
+            <label class="label" for="cf-total-m">${esc(t("form.minutes"))}</label>
+            <input type="number" id="cf-total-m" min="0" max="59" value="${esc(d.totalM)}" />
+          </div>
+        </div>
+        <div class="field" style="margin-top:14px">
+          <label class="label" for="cf-completed">${esc(t("form.completed"))}</label>
+          <input type="text" id="cf-completed" value="${esc(d.completed)}" placeholder="0:00" autocomplete="off" />
+          <p class="hint">H:MM format (e.g. 1:30)</p>
+        </div>
+      </div>
+      <div data-mode-show="lessons" ${d.mode==="lessons"?"":"hidden"}>
+        <div class="field">
+          <label class="label" for="cf-lessons">${esc(t("form.lessons"))}</label>
+          <textarea id="cf-lessons" placeholder="${esc(t("form.lessons.ph"))}">${esc(d.lessons)}</textarea>
+          <p class="hint">${esc(t("form.lessons.hint"))}</p>
+        </div>
+        <div class="field" style="margin-top:14px">
+          <label class="label" for="cf-completed-lessons">${esc(t("form.completedLessons"))}</label>
+          <input type="number" id="cf-completed-lessons" min="0" max="1000" value="${esc(d.completedLessons)}" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label class="label" for="cf-speed">${esc(t("form.speed"))}</label>
+          <select id="cf-speed">${S.SPEEDS.map(v=>`<option value="${v}" ${Number(d.speed)===v?"selected":""}>${v}x</option>`).join("")}</select>
+        </div>
+        <div class="field">
+          <label class="label" for="cf-effort">${esc(t("form.effort"))}</label>
+          <select id="cf-effort">${S.EFFORTS.map(v=>`<option value="${v}" ${Number(d.effort)===v?"selected":""}>${v}x</option>`).join("")}</select>
+          <p class="hint">${esc(t("form.effort.hint"))}</p>
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="cf-practice">${esc(t("form.practice"))}</label>
+        <input type="number" id="cf-practice" min="0" max="6000" value="${esc(d.practice)}" />
+        <p class="hint">${esc(t("form.practice.hint"))}</p>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label class="label" for="cf-target">${esc(t("form.target"))} <span class="muted">(${esc(t("common.optional"))})</span></label>
+          <input type="date" id="cf-target" value="${esc(d.targetDate)}" />
+          <p class="hint">${esc(t("form.target.hint"))}</p>
+        </div>
+        <div class="field">
+          <label class="label" for="cf-priority">${esc(t("form.priority"))}</label>
+          <select id="cf-priority">${["high","medium","low"].map(p=>`<option value="${p}" ${d.priority===p?"selected":""}>${esc(t("common."+p))}</option>`).join("")}</select>
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="cf-status">${esc(t("form.status"))}</label>
+        <select id="cf-status">${["active","paused","completed"].map(s=>`<option value="${s}" ${d.status===s?"selected":""}>${esc(t("common."+s))}</option>`).join("")}</select>
+      </div>
+      <div class="btn-row">
+        <button type="submit" class="btn btn-primary btn-lg">${icon("check")}${esc(isEdit?t("form.submit.edit"):t("form.submit.add"))}</button>
+        ${isEdit?`<button type="button" class="btn btn-danger" data-action="cf-delete" data-id="${esc(courseId)}">${icon("trash")}${esc(t("common.delete"))}</button>`:""}
+      </div>
+    </form>
+  </div>`;
+}
+
+function submitCourseForm(){
+  collectCourseForm();
+  const d=formDraft, errors={};
+  const title=(d.title||"").trim();
+  if(!title||title.length>80) errors.title=t("form.err.title");
+  let totalSec=0, completedSec=0, lessons=[];
+  if(d.mode==="total"){
+    const h=parseInt(d.totalH,10), m=parseInt(d.totalM,10);
+    if(!Number.isInteger(h)||h<0||h>999) errors.total=t("form.err.hours");
+    else if(!Number.isInteger(m)||m<0||m>59) errors.total=t("form.err.minutes");
+    else { totalSec=h*3600+m*60; if(totalSec<=0||totalSec>3600000) errors.total=t("form.err.total"); }
+    const cRes=S.parseDuration(d.completed);
+    if(!cRes.ok) errors.completed=t("form.err.completed");
+    else if(cRes.sec>totalSec) errors.completed=t("form.err.completedMax");
+    else completedSec=cRes.sec;
+  } else {
+    const parsed=S.parseLessonLines(d.lessons||"");
+    if(parsed.errors.length){
+      errors.lessons=parsed.errors.slice(0,3).map(e=>t("form.err.lessonsLine",{n:e.line,raw:e.raw,msg:t("form.err.line."+e.code)})).join(" ");
+    } else if(parsed.lessons.length===0){
+      errors.lessons=t("form.err.lessons");
+    } else {
+      lessons=parsed.lessons.map(sec=>({sec,done:false}));
+      totalSec=lessons.reduce((a,l)=>a+l.sec,0);
+    }
+    const cl=parseInt(d.completedLessons,10);
+    if(!Number.isInteger(cl)||cl<0||cl>lessons.length) errors.completedLessons=t("form.err.completedLessons",{n:lessons.length});
+    else lessons.forEach((l,i)=>l.done=i<cl);
+  }
+  const practice=parseInt(d.practice,10);
+  if(!Number.isInteger(practice)||practice<0||practice>6000) errors.practice=t("form.err.practice");
+  const targetRaw=(d.targetDate||"").trim();
+  const targetDate=targetRaw&&S.isValidDateStr(targetRaw)?targetRaw:null;
+  if(targetRaw&&!targetDate) errors.targetDate=t("form.err.date");
+
+  if(Object.keys(errors).length){ formErrors=errors; render(); return; }
+
+  const data={
+    title, inputMode:d.mode, totalSec,
+    completedSec:d.mode==="total"?completedSec:0,
+    lessons:d.mode==="lessons"?lessons:[],
+    partialSec:0,
+    speed:Number(d.speed)||1,
+    effort:Number(d.effort)||1,
+    practiceMin:practice,
+    targetDate,
+    priority:d.priority||"medium",
+    status:d.status||"active"
+  };
+
+  if(editingId){
+    const c=courseById(editingId);
+    if(c){
+      const oldPD=c.practiceDoneMin||0;
+      Object.assign(c,data);
+      c.practiceDoneMin=Math.min(oldPD,practice);
+      c.updatedAt=Date.now();
+      toast(t("toast.courseUpdated"),"success");
+    }
+  } else {
+    state.courses.push({id:S.uid(),...data,practiceDoneMin:0,colorIndex:state.courses.length%6,isSample:false,provider:"",createdAt:Date.now(),updatedAt:Date.now()});
+    toast(t("toast.courseAdded"),"success");
+  }
+  formDraft=null; formErrors=null; editingId=null;
+  persist();
+  location.hash="#/dashboard";
+}
+
+function courseDetailHTML(courseId){
+  const c=courseById(courseId);
+  if(!c) return `<div class="app-wrap"><div class="card empty"><h3>Course not found</h3><a class="btn btn-primary" href="#/dashboard">${esc(t("common.back"))}</a></div></div>`;
+  const st=S.computeStats(c);
+  const fin=state.planMeta.finishDates[c.id];
+  const today=S.todayStr();
+  const hist=state.sessions.filter(s=>s.courseId===c.id&&(s.status==="done"||s.status==="missed")).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20);
+
+  let progForm="";
+  if(c.inputMode==="total"){
+    const chm=`${Math.floor((c.completedSec||0)/3600)}:${String(Math.floor(((c.completedSec||0)%3600)/60)).padStart(2,"0")}`;
+    progForm=`<div class="field"><label class="label" for="dt-completed">${esc(t("form.completed"))}</label><input type="text" id="dt-completed" value="${esc(chm)}" placeholder="0:00" autocomplete="off" /></div><div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-primary" data-action="dt-save-progress" data-id="${esc(c.id)}">${icon("check")}${esc(t("common.save"))}</button></div>`;
+  } else {
+    progForm=`<p class="hint" style="margin-bottom:10px">${esc(t("details.updateLessons"))}</p><div class="lesson-list">${c.lessons.map((l,i)=>`<label class="lesson"><input type="checkbox" data-change="dt-lesson" data-id="${esc(c.id)}" data-idx="${i}" ${l.done?"checked":""} /><span>${esc(S.fmtSec(l.sec))}</span></label>`).join("")}</div>`;
+  }
+
+  return `
+  <div class="app-wrap">
+    <div class="page-head">
+      <div>
+        <h1 class="wrap-title">${esc(c.title)}</h1>
+        <div class="chip-row">
+          ${c.isSample?chip("sample",""):""}
+          ${statusChip(c.status)}
+          ${chip(t("common."+c.priority),"chip-pri-"+c.priority)}
+          ${chip(c.speed+"x")}
+          ${chip(c.effort+"x")}
+        </div>
+      </div>
+      <div class="btn-row">
+        <a class="btn btn-ghost btn-sm" href="#/dashboard">${esc(t("common.back"))}</a>
+        <a class="btn btn-primary btn-sm" href="#/course-edit/${esc(c.id)}">${icon("pencil")}${esc(t("common.edit"))}</a>
+      </div>
+    </div>
+    ${c.status==="completed"?`<div class="notice notice-ok">${icon("check")}<div>${esc(t("details.done.banner"))}</div></div>`:""}
+    <div class="card detail-hero">
+      ${ringArc(st.pct,140)}
+      <div class="detail-hero-meta">
+        <p class="lead">${esc(S.fmtMin(st.remEffort))} ${esc(t("details.remEffort").toLowerCase())}</p>
+        ${c.targetDate?`<p class="muted small">${esc(t("dash.course.target",{date:fmtDate(c.targetDate)}))}</p>`:""}
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>${esc(t("details.breakdown"))}</h2>
+      <div class="kv"><span>${esc(t("details.total"))}</span><strong>${esc(S.fmtSec(st.totalSec))}</strong></div>
+      <div class="kv"><span>${esc(t("details.completed"))}</span><strong>${esc(S.fmtSec(st.doneSec))}</strong></div>
+      <div class="kv"><span>${esc(t("details.remVideo"))}</span><strong>${esc(S.fmtSec(st.remVideoSec))}</strong></div>
+      <div class="kv"><span>${esc(t("details.watch",{speed:c.speed+"x"}))}</span><strong>${esc(S.fmtMin(st.watchMin))}</strong></div>
+      <div class="kv"><span>${esc(t("details.practiceLeft"))}</span><strong>${esc(S.fmtMin(st.practiceRem))}</strong></div>
+      <div class="kv"><span>${esc(t("details.effortLine"))}</span><strong>${c.effort}x</strong></div>
+      <div class="kv"><span>${esc(t("details.remEffort"))}</span><strong>${esc(S.fmtMin(st.remEffort))}</strong></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>${esc(t("details.finish"))}</h2>
+      <p><strong>${fin?fmtDateLong(fin):esc(t("details.finish.none"))}</strong></p>
+      <p class="muted small">${esc(t("details.finish.note"))}</p>
+    </div>
+    ${c.status!=="completed"?`
+    <div class="card" style="margin-top:16px">
+      <h2>${esc(t("details.update"))}</h2>
+      ${progForm}
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>${esc(t("details.log"))}</h2>
+      <div class="inline-row">
+        <input type="number" id="dt-log-min" min="1" max="600" placeholder="${esc(t("details.log.ph"))}" />
+        <button type="button" class="btn btn-primary" data-action="dt-log" data-id="${esc(c.id)}">${icon("check")}${esc(t("common.save"))}</button>
+      </div>
+    </div>`:""}
+    <div class="card" style="margin-top:16px">
+      <h2>${esc(t("details.history"))}</h2>
+      ${hist.length?hist.map(s=>`<div class="hist-row"><span class="dot ${colorOf(s.courseId)}"></span><span class="muted small" style="min-width:90px">${fmtDate(s.date)}</span><span style="flex:1">${s.minutes} ${esc(t("common.min"))}</span>${statusChip(s.status)}</div>`).join(""):`<p class="muted small">${esc(t("details.history.empty"))}</p>`}
+    </div>
+    <div class="btn-row" style="margin-top:24px;flex-wrap:wrap">
+      ${c.status==="active"?`<button type="button" class="btn btn-secondary" data-action="course-pause" data-id="${esc(c.id)}">${esc(t("details.pause"))}</button>`:""}
+      ${c.status==="paused"?`<button type="button" class="btn btn-secondary" data-action="course-resume" data-id="${esc(c.id)}">${esc(t("details.resume"))}</button>`:""}
+      ${c.status!=="completed"?`<button type="button" class="btn btn-secondary" data-action="course-complete" data-id="${esc(c.id)}">${icon("check")}${esc(t("details.complete"))}</button>`:""}
+      <button type="button" class="btn btn-danger" data-action="course-delete" data-id="${esc(c.id)}">${icon("trash")}${esc(t("common.delete"))}</button>
+    </div>
+  </div>`;
+}
+
+function saveProgress(courseId){
+  const c=courseById(courseId); if(!c) return;
+  const inp=document.getElementById("dt-completed"); if(!inp) return;
+  const r=S.parseDuration(inp.value);
+  if(!r.ok){ toast(t("form.err.completed"),"error"); return; }
+  if(r.sec>c.totalSec){ toast(t("form.err.completedMax"),"error"); return; }
+  c.completedSec=r.sec; c.updatedAt=Date.now();
+  toast(t("toast.progressSaved"),"success"); persist(); render();
+}
+
+function logFromDetail(courseId){
+  const inp=document.getElementById("dt-log-min"); if(!inp) return;
+  const min=parseInt(inp.value,10)||0;
+  if(min<=0){ toast(t("toast.lessThanMinute"),"warn"); return; }
+  if(logStudy(courseId,min,S.todayStr(),"manual")){ persist(); render(); }
+}
+
+function planHTML(){
+  const today=S.todayStr();
+  const base=S.weekRange(today);
+  const weekStart=weekOffset===0?base.start:S.addDaysStr(base.start,weekOffset*7);
+  const week=S.weekRange(weekStart);
+  const weekSessions=state.sessions.filter(s=>s.date>=week.start&&s.date<=week.end);
+  const warnings=state.planMeta.warnings||[];
+
+  const warnHTML=warnings.length?`<div class="card warn-card"><h2>${icon("alert")}${esc(t("plan.warnings"))}</h2><ul>${warnings.map(w=>{
+    if(w.type==="no-days") return `<li>${esc(t("plan.warn.no-days"))}</li>`;
+    if(w.type==="horizon") return `<li>${esc(t("plan.warn.horizon"))}</li>`;
+    if(w.type==="late") return `<li>${esc(w.finish?t("plan.warn.late",{title:w.title,finish:fmtDate(w.finish),target:fmtDate(w.target)}):t("plan.warn.late.none",{title:w.title,target:fmtDate(w.target)}))}</li>`;
+    if(w.type==="capacity") return `<li>${esc(t("plan.warn.capacity",{target:fmtDate(w.target),need:w.need,have:w.have}))}</li>`;
+    if(w.type==="overdue") return `<li>${esc(t("plan.warn.overdue",{title:w.title}))}</li>`;
+    return "";
+  }).join("")}</ul></div>`:"";
+
+  const dayCards=week.days.map(d=>{
+    const cap=dayCap(d);
+    const isExcluded=state.settings.excludedDates.includes(d);
+    const isToday=d===today;
+    const isPast=d<today;
+    const used=dayUsed(d);
+    const sessions=weekSessions.filter(s=>s.date===d).sort((a,b)=>{
+      const o={planned:0,done:1,missed:2};
+      return (o[a.status]??1)-(o[b.status]??1);
+    });
+    const capInfo=isExcluded
+      ? `<span class="muted small">${esc(t("common.vacation"))}</span>`
+      : cap===0
+        ? `<span class="muted small">${esc(t("common.restDay"))}</span>`
+        : `<span class="muted small ${used>cap?"text-warn":""}">${used} / ${cap} ${esc(t("common.min"))}</span>`;
+    return `<div class="card" style="margin-bottom:12px${isPast?';opacity:.75':''}">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <strong>${esc(dayLabel(S.weekdayKey(d)))}</strong>
+          <span class="muted">${fmtDate(d)}</span>
+          ${isToday?`<span class="chip chip-planned">${esc(t("common.today"))}</span>`:""}
+          ${isExcluded?`<span class="chip chip-missed">${esc(t("common.vacation"))}</span>`:""}
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          ${capInfo}
+          ${!isExcluded&&cap>0&&d>=today?`<button type="button" class="btn btn-ghost btn-sm" data-action="exclude-toggle" data-date="${esc(d)}">${icon("x")}${esc(t("plan.exclude.on"))}</button>`:""}
+          ${isExcluded&&d>=today?`<button type="button" class="btn btn-ghost btn-sm" data-action="exclude-toggle" data-date="${esc(d)}">${icon("check")}${esc(t("plan.exclude.off"))}</button>`:""}
+        </div>
+      </div>
+      ${isExcluded?`<p class="muted small">${esc(t("common.vacation"))}</p>`:
+        sessions.length?sessions.map(sessionRow).join(""):
+        `<p class="muted small">${cap===0?esc(t("common.restDay")):esc(t("dash.today.empty"))}</p>`}
+    </div>`;
+  }).join("");
+
+  return `
+  <div class="app-wrap">
+    <div class="page-head">
+      <div><h1>${esc(t("plan.title"))}</h1><p class="muted">${esc(t("plan.sub"))}</p></div>
+    </div>
+    ${warnHTML}
+    <div class="week-nav no-print">
+      <button type="button" class="icon-btn" data-action="week-prev" aria-label="${esc(t("plan.prev"))}">${icon("chev-left")}</button>
+      <strong style="flex:1;text-align:center;font-size:16px">${fmtDate(week.start)} – ${fmtDate(week.end)}</strong>
+      <button type="button" class="icon-btn" data-action="week-next" aria-label="${esc(t("plan.next"))}">${icon("chev-right")}</button>
+      ${weekOffset!==0?`<button type="button" class="btn btn-ghost btn-sm" data-action="week-this">${esc(t("plan.thisWeek"))}</button>`:""}
+    </div>
+    <div class="btn-row no-print" style="margin-bottom:16px">
+      <button type="button" class="btn btn-primary" data-action="replan">${icon("reset")}${esc(t("plan.replan"))}</button>
+      <button type="button" class="btn btn-secondary" data-action="do-regenerate">${esc(t("plan.regenerate"))}</button>
+      <button type="button" class="btn btn-ghost" data-action="print-plan">${icon("printer")}${esc(t("plan.print"))}</button>
+    </div>
+    <div class="print-header">
+      <strong>${esc(t("plan.print.header"))}</strong>
+      <span>${esc(t("plan.print.generated",{date:fmtDateLong(today)}))}</span>
+    </div>
+    ${state.sessions.length
+      ? dayCards
+      : `<div class="card empty"><h3>${esc(t("plan.empty.title"))}</h3><p class="muted">${esc(t("plan.empty.d"))}</p><div class="btn-row" style="justify-content:center"><button type="button" class="btn btn-primary" data-action="replan">${icon("reset")}${esc(t("plan.replan"))}</button></div></div>`}
+  </div>`;
+}
+
+function timerHTML(){
+  const tm=state.timer;
+  const active=state.courses.filter(c=>c.status==="active");
+  const ts=fmtClock(tm.leftSec);
+  const pct=tm.totalSec>0?Math.round(100*(tm.totalSec-tm.leftSec)/tm.totalSec):0;
+  const bg=`conic-gradient(from -90deg,var(--violet) 0%,var(--orchid) ${(pct*0.55).toFixed(1)}%,var(--coral) ${pct}%,var(--canvas-2) ${pct}%)`;
+  const courseOpts=active.map(c=>`<option value="${esc(c.id)}" ${tm.courseId===c.id?"selected":""}>${esc(c.title)}</option>`).join("");
+
+  return `
+  <div class="app-wrap">
+    <div class="page-head">
+      <div><h1>${esc(t("timer.title"))}</h1><p class="muted">${esc(t("timer.sub"))}</p></div>
+    </div>
+    ${tm.pendingLogMin>0?`
+    <div class="card pending-card">
+      <p><strong>${esc(t("timer.pending",{n:tm.pendingLogMin}))}</strong></p>
+      <div class="field">
+        <label class="label" for="tm-pending-course">${esc(t("timer.course"))}</label>
+        <select id="tm-pending-course" data-change="timer-course">
+          <option value="">${esc(t("common.none"))}</option>
+          ${courseOpts}
+        </select>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary" data-action="timer-log-pending">${icon("check")}${esc(t("timer.log.btn",{n:tm.pendingLogMin}))}</button>
+        <button type="button" class="btn btn-ghost" data-action="timer-discard-pending">${esc(t("common.dismiss"))}</button>
+      </div>
+    </div>`:""}
+    <div class="card timer-card">
+      <div class="timer-ring" id="timer-ring" style="background:${bg}">
+        <div class="timer-inner"><span id="timer-time">${ts}</span></div>
+      </div>
+      <div class="chip-row">
+        ${tm.phase==="focus"?chip(t("timer.focus"),"chip-planned"):
+          tm.phase==="break"?chip(t("timer.break"),"chip-done"):
+          chip(t("timer.ready"),"")}
+      </div>
+      <div class="btn-row timer-buttons">
+        ${tm.phase==="idle"?`<button type="button" class="btn btn-primary" data-action="timer-start">${icon("play")}${esc(t("timer.start"))}</button>`:""}
+        ${tm.running?`<button type="button" class="btn btn-primary" data-action="timer-pause">${icon("pause")}${esc(t("timer.pause"))}</button>`:""}
+        ${!tm.running&&tm.phase!=="idle"?`<button type="button" class="btn btn-primary" data-action="timer-resume">${icon("play")}${esc(t("timer.resume"))}</button>`:""}
+        ${tm.phase==="focus"&&!tm.running?`<button type="button" class="btn btn-secondary" data-action="timer-stop-log">${esc(t("timer.stopLog"))}</button>`:""}
+        ${tm.phase==="break"?`<button type="button" class="btn btn-ghost" data-action="timer-skip-break">${esc(t("timer.skipBreak"))}</button>`:""}
+        ${tm.phase!=="idle"?`<button type="button" class="btn btn-ghost" data-action="timer-reset">${icon("reset")}${esc(t("timer.reset"))}</button>`:""}
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="field">
+        <label class="label" for="tm-course">${esc(t("timer.course"))}</label>
+        <select id="tm-course" data-change="timer-course">
+          <option value="">${esc(t("common.none"))}</option>
+          ${courseOpts}
+        </select>
+        ${active.length===0?`<p class="hint">${esc(t("timer.course.none"))}</p>`:""}
+      </div>
+      <div class="grid-2" style="margin-top:14px">
+        <div class="field">
+          <label class="label" for="tm-focus">${esc(t("timer.focusLen"))}</label>
+          <input type="number" id="tm-focus" min="5" max="120" value="${state.settings.timerFocusMin}" data-change="timer-focus-len" />
+        </div>
+        <div class="field">
+          <label class="label" for="tm-break">${esc(t("timer.breakLen"))}</label>
+          <input type="number" id="tm-break" min="0" max="30" value="${state.settings.timerBreakMin}" data-change="timer-break-len" />
+          <p class="hint">${esc(t("timer.breakOff"))}</p>
+        </div>
+      </div>
+      <p class="muted small" style="margin-top:14px">${esc(t("timer.hint"))}</p>
+    </div>
+  </div>`;
+}
+
+function skipBreak(){ if(state.timer.phase==="break") finishTimer(true,null); }
+
+function logPending(){
+  const tm=state.timer;
+  if(!tm.courseId){ toast(t("toast.pickCourse"),"warn"); return; }
+  if(tm.pendingLogMin<=0) return;
+  if(logStudy(tm.courseId,tm.pendingLogMin,S.todayStr(),"timer")){ tm.pendingLogMin=0; persist(); render(); }
+}
+
+function discardPending(){ state.timer.pendingLogMin=0; persist(); render(); }
+
+function settingsHTML(){
+  const s=state.settings;
+  const excluded=s.excludedDates||[];
+  const dayInputs=S.WEEK_ORDER.map(k=>`
+    <div class="day-input">
+      <label class="label small" for="st-weekly-${k}">${esc(t("days."+k))}</label>
+      <input type="number" id="st-weekly-${k}" data-weekly="${k}" min="0" max="720" value="${s.weekly[k]||0}" data-change="st-collect" />
+    </div>`).join("");
+  const excludedList=excluded.length
+    ? excluded.map(d=>`<span class="chip">${fmtDate(d)}<button type="button" class="chip-x" data-action="exclude-remove" data-date="${esc(d)}" aria-label="${esc(t("common.delete"))}">${icon("x")}</button></span>`).join("")
+    : `<span class="muted small">${esc(t("settings.dates.empty"))}</span>`;
+
+  return `
+  <div class="app-wrap">
+    <div class="page-head">
+      <div><h1>${esc(t("settings.title"))}</h1><p class="muted">${esc(t("settings.sub"))}</p></div>
+    </div>
+    <div class="card">
+      <h2>${esc(t("settings.avail"))}</h2>
+      <p class="hint" style="margin-bottom:12px">${esc(t("settings.avail.hint"))}</p>
+      <div class="week-inputs">${dayInputs}</div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>${esc(t("settings.timer"))}</h2>
+      <div class="grid-2">
+        <div class="field">
+          <label class="label" for="st-timer-focus">${esc(t("timer.focusLen"))}</label>
+          <input type="number" id="st-timer-focus" min="5" max="120" value="${s.timerFocusMin}" data-change="st-collect" />
+        </div>
+        <div class="field">
+          <label class="label" for="st-timer-break">${esc(t("timer.breakLen"))}</label>
+          <input type="number" id="st-timer-break" min="0" max="30" value="${s.timerBreakMin}" data-change="st-collect" />
+          <p class="hint">${esc(t("timer.breakOff"))}</p>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>${esc(t("settings.dates"))}</h2>
+      <p class="hint" style="margin-bottom:10px">${esc(t("settings.dates.hint"))}</p>
+      <div class="chip-row">${excludedList}</div>
+      <div class="inline-form">
+        <div class="inline-row">
+          <input type="date" id="st-exclude-date" />
+          <button type="button" class="btn btn-secondary" data-action="exclude-add">${icon("plus")}${esc(t("settings.dates.add"))}</button>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>${esc(t("settings.contact"))}</h2>
+      <input type="email" id="st-contact" value="${esc(s.contactEmail||"")}" placeholder="${esc(t("settings.contact.ph"))}" data-change="st-collect" />
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>${esc(t("settings.data"))}</h2>
+      <div class="notice notice-warn">${icon("info")}<div>${esc(t("settings.data.notice"))}</div></div>
+      <p class="muted small">${persistent?esc(t("settings.storage.ok")):esc(t("settings.storage.memory"))}</p>
+      <div class="btn-grid" style="margin-top:14px">
+        <button type="button" class="btn btn-primary" data-action="export-json">${icon("download")}${esc(t("settings.export.json"))}</button>
+        <button type="button" class="btn btn-secondary" data-action="export-csv">${icon("download")}${esc(t("settings.export.csv"))}</button>
+        <button type="button" class="btn btn-secondary" data-action="export-ics">${icon("download")}${esc(t("settings.export.ics"))}</button>
+        <button type="button" class="btn btn-secondary" data-action="import-json">${icon("upload")}${esc(t("settings.import"))}</button>
+        <button type="button" class="btn btn-secondary" data-action="print-plan">${icon("printer")}${esc(t("settings.print"))}</button>
+      </div>
+    </div>
+    ${hasSampleCourses()?`<div class="card" style="margin-top:16px"><h2>${esc(t("settings.clearSample"))}</h2><p class="hint" style="margin-bottom:12px">${esc(t("settings.clearSample.hint"))}</p><button type="button" class="btn btn-secondary" data-action="clear-sample">${icon("trash")}${esc(t("settings.clearSample"))}</button></div>`:""}
+    <div class="card" style="margin-top:16px">
+      <h2>${esc(t("settings.clear"))}</h2>
+      <button type="button" class="btn btn-danger" data-action="clear-all">${icon("trash")}${esc(t("settings.clear"))}</button>
+    </div>
+  </div>`;
+}
+
+function collectSettings(){
+  const g=id=>document.getElementById(id);
+  S.WEEK_ORDER.forEach(k=>{ const el=g("st-weekly-"+k); if(el) state.settings.weekly[k]=Math.max(0,Math.min(720,parseInt(el.value,10)||0)); });
+  const f=g("st-timer-focus"); if(f) state.settings.timerFocusMin=Math.max(5,Math.min(120,parseInt(f.value,10)||25));
+  const b=g("st-timer-break"); if(b) state.settings.timerBreakMin=Math.max(0,Math.min(30,parseInt(b.value,10)||5));
+  const c=g("st-contact");
+  if(c){ const v=c.value.trim(); state.settings.contactEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)?v:""; }
+  persist();
+}
+
+function toggleExclude(date){
+  if(state.settings.excludedDates.includes(date)){
+    state.settings.excludedDates=state.settings.excludedDates.filter(d=>d!==date);
+    toast(t("toast.excludeRemoved",{date:fmtDate(date)}),"info");
+  } else {
+    const hasPlanned=state.sessions.some(s=>s.date===date&&s.status==="planned");
+    state.settings.excludedDates.push(date);
+    state.settings.excludedDates.sort();
+    toast(t("toast.excludeAdded",{date:fmtDate(date)}),"info");
+    if(hasPlanned) setTimeout(()=>toast(t("toast.excludeHasSessions"),"warn"),600);
+  }
+  persist(); render();
+}
+
+function addExclude(){
+  const el=document.getElementById("st-exclude-date");
+  if(!el||!S.isValidDateStr(el.value)) return;
+  if(state.settings.excludedDates.includes(el.value)) return;
+  state.settings.excludedDates.push(el.value);
+  state.settings.excludedDates.sort();
+  toast(t("toast.excludeAdded",{date:fmtDate(el.value)}),"info");
+  persist(); render();
+}
+
+function removeExclude(date){
+  state.settings.excludedDates=state.settings.excludedDates.filter(d=>d!==date);
+  toast(t("toast.excludeRemoved",{date:fmtDate(date)}),"info");
+  persist(); render();
+}
+
+function openQuickLogModal(courseId){
+  const c=courseById(courseId); if(!c) return;
+  openModal(`<h2 class="modal-title">${esc(t("details.log"))}</h2><p class="modal-body">${esc(c.title)}</p><div class="field"><label class="label" for="ql-min">${esc(t("details.log.ph"))}</label><input type="number" id="ql-min" min="1" max="600" value="25" /></div><div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="modal-cancel">${esc(t("common.cancel"))}</button><button type="button" class="btn btn-primary" data-action="modal-quick-log" data-id="${esc(courseId)}">${esc(t("common.save"))}</button></div>`);
+}
+
+function doQuickLog(courseId){
+  const inp=document.getElementById("ql-min");
+  const min=parseInt(inp?.value,10)||0;
+  if(min<=0){ toast(t("toast.lessThanMinute"),"warn"); return; }
+  if(logStudy(courseId,min,S.todayStr(),"manual")){ closeModal(); persist(); render(); }
+}
+
+function openMoveModal(sessionId){
+  const s=sessionById(sessionId); if(!s) return;
+  openModal(`<h2 class="modal-title">${esc(t("plan.move.title"))}</h2><p class="modal-body">${esc(s.title)} · ${s.minutes} ${esc(t("common.min"))}</p><div class="field"><label class="label" for="mv-date">${esc(t("plan.move.date"))}</label><input type="date" id="mv-date" min="${S.todayStr()}" value="${s.date}" /></div><div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="modal-cancel">${esc(t("common.cancel"))}</button><button type="button" class="btn btn-primary" data-action="modal-move-session" data-id="${esc(sessionId)}">${esc(t("plan.move.submit"))}</button></div>`);
+}
+
+function doMoveSession(sessionId){
+  const inp=document.getElementById("mv-date");
+  const date=inp?.value||"";
+  if(!date) return;
+  moveSession(sessionId,date);
+  closeModal();
+}
+
+function openCompleteConfirm(id){
+  const c=courseById(id); if(!c) return;
+  openConfirm({title:t("details.complete.title"),body:t("details.complete.body",{title:c.title}),label:t("details.complete"),onConfirm:()=>completeCourse(id)});
+}
+
+function openDeleteConfirm(id){
+  const c=courseById(id); if(!c) return;
+  openConfirm({title:t("details.delete.title"),body:t("details.delete.body",{title:c.title}),label:t("common.delete"),danger:true,onConfirm:()=>deleteCourse(id)});
+}
+
+function openFormDeleteConfirm(){
+  if(!editingId) return;
+  const c=courseById(editingId); if(!c) return;
+  const id=c.id;
+  openConfirm({title:t("details.delete.title"),body:t("details.delete.body",{title:c.title}),label:t("common.delete"),danger:true,onConfirm:()=>{
+    formDraft=null; formErrors=null; editingId=null;
+    deleteCourse(id);
+  }});
+}
+
+function openClearConfirm(){
+  openConfirm({title:t("settings.clear.title"),body:t("settings.clear.body"),label:t("settings.clear"),danger:true,onConfirm:()=>clearAll()});
+}
+
+function handleImportFile(el){
+  const file=el.files?.[0]; if(!file) return;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    const res=D.importJSON(String(reader.result));
+    if(!res.ok){ toast(t("toast.importError",{reason:t("errors.import."+res.error)}),"error"); return; }
+    openConfirm({title:t("settings.import.title"),body:t("settings.import.body"),label:t("settings.import"),onConfirm:()=>{
+      state=res.state; weekOffset=0; formDraft=null; formErrors=null; editingId=null; wizard.active=false;
+      persist(); toast(t("toast.imported"),"success"); render();
+    }});
+  };
+  reader.onerror=()=>toast(t("toast.importError",{reason:"could not read file"}),"error");
+  reader.readAsText(file);
+  el.value="";
+}
+
+function handleAction(action,el){
+  switch(action){
+    case "load-sample": loadSample(); return;
+    case "clear-sample": openConfirm({title:"Remove sample data?",body:"Sample courses and their sessions will be removed. Your own data stays.",label:"Remove samples",onConfirm:()=>clearSampleData()}); return;
+    case "replan": openConfirm({title:t("plan.replan.title"),body:t("plan.replan.body"),label:t("plan.replan"),onConfirm:()=>doReplan()}); return;
+    case "do-regenerate": doReplan(); return;
+    case "quick-log": openQuickLogModal(el.dataset.id); return;
+    case "session-done": markSessionDone(el.dataset.id); return;
+    case "session-missed": missSession(el.dataset.id); return;
+    case "session-move": openMoveModal(el.dataset.id); return;
+    case "session-undo": undoSession(el.dataset.id); return;
+    case "week-prev": weekOffset--; render(); return;
+    case "week-next": weekOffset++; render(); return;
+    case "week-this": weekOffset=0; render(); return;
+    case "print-plan": location.hash="#/plan"; setTimeout(()=>window.print(),300); return;
+    case "exclude-toggle": toggleExclude(el.dataset.date); return;
+    case "exclude-add": addExclude(); return;
+    case "exclude-remove": removeExclude(el.dataset.date); return;
+    case "course-pause": pauseCourse(el.dataset.id); return;
+    case "course-resume": resumeCourse(el.dataset.id); return;
+    case "course-complete": openCompleteConfirm(el.dataset.id); return;
+    case "course-delete": openDeleteConfirm(el.dataset.id); return;
+    case "cf-delete": openFormDeleteConfirm(); return;
+    case "dt-save-progress": saveProgress(el.dataset.id); return;
+    case "dt-log": logFromDetail(el.dataset.id); return;
+    case "timer-start": startFocus(); return;
+    case "timer-pause": pauseTimer(); return;
+    case "timer-resume": resumeTimer(); return;
+    case "timer-reset": resetTimer(); return;
+    case "timer-stop-log": stopAndLog(); return;
+    case "timer-skip-break": skipBreak(); return;
+    case "timer-log-pending": logPending(); return;
+    case "timer-discard-pending": discardPending(); return;
+    case "export-json": download("coursepace-backup.json",D.exportJSON(state),"application/json"); return;
+    case "export-csv": download("coursepace-sessions.csv",D.buildCSV(state.sessions),"text/csv"); return;
+    case "export-ics": download("coursepace-plan.ics",D.buildICS(state.sessions,S.todayStr()),"text/calendar"); return;
+    case "import-json": { const el2=document.getElementById("import-file"); if(el2) el2.click(); return; }
+    case "clear-all": openClearConfirm(); return;
+    case "modal-confirm": if(modalConfirm){ const fn=modalConfirm; modalConfirm=null; closeModal(); fn(); } return;
+    case "modal-cancel": modalConfirm=null; closeModal(); return;
+    case "modal-quick-log": doQuickLog(el.dataset.id); return;
+    case "modal-move-session": doMoveSession(el.dataset.id); return;
+    case "toast-close": el.closest(".toast")?.remove(); return;
+    case "wizard-set": { const key=el.dataset.key; wizard.data[key]=el.dataset.value; render(); return; }
+    case "wizard-preset-remaining": { wizard.data.remainingH=Number(el.dataset.h)||0; wizard.data.remainingM=0; render(); return; }
+    case "wizard-days-mode": { wizardSetDaysMode(el.dataset.mode); render(); return; }
+    case "wizard-next": { if(wizardCanContinue()){ wizard.step++; render(); } return; }
+    case "wizard-back": { if(wizard.step>1){ wizard.step--; render(); } return; }
+    case "wizard-create": { wizardCreate(); return; }
+  }
+}
+
+function handleChange(el){
+  const action=el.dataset.change;
+  if(!action) return;
+  switch(action){
+    case "import-file": handleImportFile(el); return;
+    case "cf-mode": {
+      collectCourseForm();
+      const target=document.querySelector('input[name="cf-mode"]:checked')?.value;
+      if(target){
+        formDraft.mode=target;
+        document.querySelectorAll("[data-mode-show]").forEach(w=>{ w.hidden=w.dataset.modeShow!==target; });
+      }
+      return;
+    }
+    case "dt-lesson": {
+      const cid=el.dataset.id, idx=parseInt(el.dataset.idx,10);
+      const c=courseById(cid);
+      if(c&&c.inputMode==="lessons"&&idx>=0&&idx<c.lessons.length){
+        c.lessons[idx].done=el.checked; c.updatedAt=Date.now(); persist(); render();
+      }
+      return;
+    }
+    case "timer-course": {
+      state.timer.courseId=el.value||null;
+      persist();
+      document.querySelectorAll('[data-change="timer-course"]').forEach(s=>{ if(s!==el) s.value=state.timer.courseId||""; });
+      return;
+    }
+    case "timer-focus-len": state.settings.timerFocusMin=Math.max(5,Math.min(120,parseInt(el.value,10)||25)); persist(); return;
+    case "timer-break-len": state.settings.timerBreakMin=Math.max(0,Math.min(30,parseInt(el.value,10)||5)); persist(); return;
+    case "st-collect": collectSettings(); return;
+  }
+}
+
+function handleInput(e){
+  const el=e.target.closest("[data-input]");
+  if(!el || !wizard.active) return;
+  if(el._composing) return;
+  wizardInputUpdate(el);
+}
+
+function parseRoute(){
+  const raw=(location.hash||"").replace(/^#/,"")||"/welcome";
+  const parts=raw.split("/").filter(Boolean);
+  if(parts.length===0) return {view:"welcome",param:null};
+  const v=parts[0];
+  if(v==="welcome") return {view:"welcome",param:null};
+  if(v==="dashboard") return {view:"dashboard",param:null};
+  if(v==="plan") return {view:"plan",param:null};
+  if(v==="timer") return {view:"timer",param:null};
+  if(v==="settings") return {view:"settings",param:null};
+  if(v==="course-new") return {view:"course-form",param:null};
+  if(v==="course"&&parts[1]) return {view:"course-detail",param:parts[1]};
+  if(v==="course-edit"&&parts[1]) return {view:"course-form",param:parts[1]};
+  return {view:"welcome",param:null};
+}
+
+function updateHeaderCta(){
+  const cta=document.getElementById("header-cta");
+  if(!cta) return;
+  const has=state.courses.length>0;
+  cta.href=has?"#/dashboard":"#/course-new";
+  cta.innerHTML=(has?"Open dashboard":"Build my plan")+'<svg class="ic"><use href="#i-arrow"></use></svg>';
+}
+
+function render(){
+  const r=parseRoute();
+  const view=document.getElementById("view");
+  if(!view) return;
+  document.body.classList.toggle("is-landing",r.view==="welcome");
+  document.body.classList.toggle("wizard-active", r.view==="course-form" && !r.param);
+  document.body.setAttribute("data-view", r.view);
+  let html="";
+  try {
+    switch(r.view){
+      case "welcome": html=landingHTML(); break;
+      case "dashboard": html=dashboardHTML(); break;
+      case "plan": html=planHTML(); break;
+      case "timer": html=timerHTML(); break;
+      case "settings": html=settingsHTML(); break;
+      case "course-form": html=courseFormHTML(r.param); break;
+      case "course-detail": html=courseDetailHTML(r.param); break;
+      default: html=landingHTML();
+    }
+  } catch(e){
+    console.error("Render error:",e);
+    html=`<div class="app-wrap"><div class="card"><h2>Something went wrong</h2><p class="muted">${esc(e&&e.message?e.message:String(e))}</p><a class="btn btn-primary" href="#/welcome">Go home</a></div></div>`;
+  }
+  view.innerHTML=html;
+  updateHeaderCta();
+  const activeNav=r.view==="welcome"?null:(r.view==="course-form"||r.view==="course-detail")?"dashboard":r.view;
+  document.querySelectorAll("[data-nav]").forEach(el=>{ el.classList.toggle("active",el.getAttribute("data-nav")===activeNav); });
+  updateTimerDom();
+  if(r.view==="welcome"){ Motion.initLanding(); }
+  else { Motion.destroyLanding(); Motion.appEnter(); }
+  if(lastView!==r.view){ window.scrollTo(0,0); lastView=r.view; }
+  route=r;
+}
+
+function init(){
+  catchUpTimer();
+  updateTimerDom();
+  setInterval(timerTick,250);
+  document.addEventListener("click",e=>{
+    const el=e.target.closest("[data-action]");
+    if(!el) return;
+    if(el.tagName==="BUTTON"&&el.type==="submit") return;
+    handleAction(el.dataset.action,el);
+  });
+  document.addEventListener("change",e=>{
+    const el=e.target.closest("[data-change]");
+    if(el){ handleChange(el); return; }
+    const inpEl=e.target.closest("[data-input]");
+    if(inpEl && wizard.active) wizardInputUpdate(inpEl);
+  });
+  document.addEventListener("input",handleInput);
+  document.addEventListener("compositionstart",e=>{ const el=e.target.closest("[data-input]"); if(el) el._composing=true; });
+  document.addEventListener("compositionend",e=>{ const el=e.target.closest("[data-input]"); if(el){ el._composing=false; if(wizard.active) wizardInputUpdate(el); } });
+  document.addEventListener("submit",e=>{
+    if(e.target.id==="course-form"){ e.preventDefault(); submitCourseForm(); }
+  });
+  const modalEl=document.getElementById("modal");
+  if(modalEl){
+    modalEl.addEventListener("click",e=>{
+      if(e.target===modalEl){ modalConfirm=null; closeModal(); }
+    });
+  }
+  window.addEventListener("hashchange",()=>{
+    const r=parseRoute();
+    if(r.view!=="course-form"){
+      formDraft=null; formErrors=null; editingId=null;
+    }
+    if(r.view!=="course-form" || r.param){ wizard.active=false; }
+    render();
+  });
+  window.addEventListener("storage",e=>{
+    if(e.key==="coursepace.v1"){
+      const b=D.load();
+      state=b.state; persistent=b.persistent;
+      toast(t("toast.dataChanged"),"info");
+      render();
+    }
+  });
+  document.addEventListener("visibilitychange",()=>{
+    if(document.visibilityState==="visible"){ catchUpTimer(); updateTimerDom(); }
+  });
+  Motion.initGlobal();
+  if(recovered) setTimeout(()=>toast(t("toast.recovered"),"warn"),800);
+  const missed=S.autoMissPast(state,S.todayStr());
+  if(missed>0){ persist(); setTimeout(()=>toast(t("toast.autoMissed",{n:missed}),"info"),1200); }
+  if(!location.hash) location.hash="#/welcome";
+  render();
+}
+
+/* ===== PATCH P1: paste right before init(); ===== */
+S.parseDuration=function(raw){
+  const s=String(raw==null?"":raw).trim();
+  if(s==="") return {ok:true,sec:0};
+  const m=s.match(/^(\d{1,3}):([0-5]\d)$/);
+  if(m) return {ok:true,sec:Number(m[1])*3600+Number(m[2])*60};
+  return {ok:false,code:"format"};
+};
+function toast(msg,type){
+  const box=document.getElementById("toasts"); if(!box) return;
+  const el=document.createElement("div");
+  el.className="toast toast-"+(type||"info");
+  el.innerHTML='<span>'+esc(msg)+'</span><button type="button" class="toast-x" data-action="toast-close" aria-label="'+esc(t("common.close"))+'">'+icon("x")+'</button>';
+  while(box.children.length>=2) box.removeChild(box.firstChild);
+  box.appendChild(el);
+  setTimeout(()=>{ if(el.parentNode) el.remove(); },5000);
+}
+
+/* ===== PATCH P2: paste right before init(); (after P1) ===== */
+STR["banner.memory"]="Saving is blocked in this preview, so your data will be lost when you close it. Open this file in Chrome to keep your data, or export a JSON backup.";
+function handleInput(e){
+  const el=e.target.closest("[data-input]");
+  if(!el||!wizard.active) return;
+  wizardInputUpdate(el);
+}
+document.addEventListener("focusin",e=>{
+  const el=e.target;
+  if(el&&el.matches&&el.matches('input[type="text"],textarea')) el.setAttribute("dir","auto");
+});
+function toast(msg,type){
+  const box=document.getElementById("toasts"); if(!box) return;
+  box.innerHTML="";
+  const el=document.createElement("div");
+  el.className="toast toast-"+(type||"info");
+  el.innerHTML='<span>'+esc(msg)+'</span><button type="button" class="toast-x" data-action="toast-close" aria-label="'+esc(t("common.close"))+'">'+icon("x")+'</button>';
+  box.appendChild(el);
+  clearTimeout(toast.timer);
+  toast.timer=setTimeout(()=>{ if(el.parentNode) el.remove(); },3500);
+}
+
+/* ===== PATCH P3: Smart Catch-up (paste right before init(); after P2) ===== */
+function generatePlan({courses,settings,today,horizon=HORIZON_DAYS}){
+  const excluded=new Set(settings.excludedDates||[]);
+  const days=[];
+  for(let i=0;i<horizon;i++){
+    const date=addDaysStr(today,i);
+    if(excluded.has(date)) continue;
+    const cap=Math.floor((settings.weekly||{})[weekdayKey(date)]||0);
+    if(cap>0) days.push({date,cap,left:cap});
+  }
+  const work=courses.filter(c=>c.status==="active").map(c=>({c,rem:computeStats(c).remEffort})).filter(w=>w.rem>0.004);
+  const score=(w)=>{
+    const p=PRIORITIES[w.c.priority]||2;
+    let boost=0;
+    if(w.c.targetDate){ const d=diffDays(today,w.c.targetDate); boost=d<0?60:Math.max(0,45-d); }
+    return p*20+boost;
+  };
+  work.sort((a,b)=>score(b)-score(a)||a.c.title.localeCompare(b.c.title));
+  const targets=work.map(w=>({id:w.c.id,title:w.c.title,target:w.c.targetDate||null,rem0:w.rem}));
+  const entries=[];
+  const finishDates={};
+  const block=Math.min(60,Math.max(25,Math.floor(settings.blockSize||30)));
+  if(days.length===0) return {entries,warnings:work.length?[{type:"no-days"}]:[],finishDates,plannedMin:0};
+  for(const day of days){
+    if(!work.some(w=>w.rem>0.004)) break;
+    const dated=work.filter(w=>w.rem>0.004&&w.c.targetDate&&w.c.targetDate>=day.date).sort((a,b)=>a.c.targetDate<b.c.targetDate?-1:a.c.targetDate>b.c.targetDate?1:0);
+    for(const w of dated){
+      if(day.left<1) break;
+      const need0=Math.ceil(w.rem-1e-9);
+      if(day.left<25&&need0>day.left) break;
+      const left=days.filter(d=>d.date>=day.date&&d.date<=w.c.targetDate).length||1;
+      let want=Math.ceil(need0/left/5)*5;
+      if(want<10) continue;
+      want=Math.min(want,need0,day.left);
+      while(want>=1&&w.rem>0.004&&day.left>=1){
+        const take=Math.min(block,want,Math.ceil(w.rem-1e-9),day.left);
+        entries.push({courseId:w.c.id,title:w.c.title,date:day.date,minutes:take});
+        finishDates[w.c.id]=day.date;
+        w.rem=Math.max(0,w.rem-take); day.left-=take; want-=take;
+      }
+    }
+    let progress=true;
+    while(day.left>=1&&progress){
+      progress=false;
+      for(const w of work){
+        if(w.rem<=0.004||day.left<1) continue;
+        const need=Math.ceil(w.rem-1e-9);
+        if(day.left<25&&need>day.left) break;
+        const take=Math.min(block,need,day.left);
+        entries.push({courseId:w.c.id,title:w.c.title,date:day.date,minutes:take});
+        finishDates[w.c.id]=day.date;
+        w.rem=Math.max(0,w.rem-take); day.left-=take; progress=true;
+      }
+    }
+  }
+  const warnings=[];
+  const leftover=work.filter(w=>w.rem>0.004);
+  if(leftover.length) warnings.push({type:"horizon",courses:leftover.map(w=>w.c.id)});
+  const seenCapacity=new Set();
+  for(const t of targets){
+    if(!t.target) continue;
+    if(t.target<today){ warnings.push({type:"overdue",courseId:t.id,title:t.title,target:t.target}); continue; }
+    const supply=days.filter(d=>d.date<=t.target).reduce((s,d)=>s+d.cap,0);
+    const demand=targets.filter(x=>x.target&&x.target<=t.target).reduce((s,x)=>s+x.rem0,0);
+    if(Math.ceil(demand)>supply&&!seenCapacity.has(t.target)){ seenCapacity.add(t.target); warnings.push({type:"capacity",target:t.target,need:Math.ceil(demand),have:supply}); }
+    const fin=finishDates[t.id];
+    if(!fin||fin>t.target) warnings.push({type:"late",courseId:t.id,title:t.title,target:t.target,finish:fin||null});
+  }
+  const plannedMin=entries.reduce((s,e)=>s+e.minutes,0);
+  return {entries,warnings,finishDates,plannedMin};
+}
+let cuState=null;
+function cuMissedSince(){
+  const gen=state.planMeta&&state.planMeta.generatedAt?S.toDateStr(new Date(state.planMeta.generatedAt)):"";
+  const list=state.sessions.filter(s=>{
+    if(s.status!=="missed"||(gen&&s.date<gen)) return false;
+    const c=courseById(s.courseId); return c&&c.status==="active";
+  });
+  return {count:list.length,min:list.reduce((a,s)=>a+s.minutes,0)};
+}
+function cuSettings(extra){
+  const s=JSON.parse(JSON.stringify(state.settings));
+  if(extra) for(const k of S.DAY_KEYS){ const c=s.weekly[k]||0; s.weekly[k]=c>0?Math.min(720,c+extra):0; }
+  return s;
+}
+function cuPlan(extra){ return S.generatePlan({courses:state.courses,settings:cuSettings(extra),today:S.todayStr()}); }
+function cuRows(res){
+  const today=S.todayStr();
+  return activeWithWork().map(c=>{
+    const fin=res.finishDates[c.id]||null, target=c.targetDate||null;
+    let st="none", late=0;
+    if(target){
+      if(target<today) st="overdue";
+      else if(!fin||fin>target){ st="late"; late=fin?S.diffDays(target,fin):null; }
+      else st="ok";
+    }
+    return {c,fin,target,st,late};
+  });
+}
+function cuWeek(res){
+  const end=S.addDaysStr(S.todayStr(),6);
+  const e=res.entries.filter(x=>x.date<=end);
+  return {days:new Set(e.map(x=>x.date)).size,min:e.reduce((a,x)=>a+x.minutes,0)};
+}
+function cuAnalyze(){
+  const A=cuPlan(0), rowsA=cuRows(A), risk=rowsA.some(r=>r.st==="late");
+  let B=null, rowsB=null, extra=0, reach=false;
+  if(risk){
+    for(let e=5;e<=60;e+=5){
+      const r=cuPlan(e), rows=cuRows(r);
+      if(!rows.some(x=>x.st==="late")){ B=r; rowsB=rows; extra=e; reach=true; break; }
+    }
+  }
+  return {A,rowsA,risk,B,rowsB,extra,reach,opt:"A"};
+}
+function cuRowsHTML(rows){
+  return '<div class="cu-rows">'+rows.map(r=>{
+    let c="";
+    if(r.st==="ok") c=chip("On time","chip-done");
+    else if(r.st==="late") c=chip(r.late==null?"Beyond 90 days":r.late+" day"+(r.late===1?"":"s")+" late","chip-missed");
+    else if(r.st==="overdue") c=chip("Target passed","chip-missed");
+    return '<div class="cu-row"><span class="dot c'+(r.c.colorIndex%6)+'"></span><div class="cu-row-main"><span class="cu-row-title">'+esc(r.c.title)+'</span><span class="cu-row-sub">'+(r.fin?"Finish "+esc(fmtDate(r.fin)):"Not scheduled in 90 days")+(r.target?" · Target "+esc(fmtDate(r.target)):"")+'</span></div>'+c+'</div>';
+  }).join("")+'</div>';
+}
+function cuModalBase(title,body,withClose){
+  return '<h2 class="modal-title">'+esc(title)+'</h2><p class="modal-body">'+esc(body)+'</p><div class="modal-actions"><button type="button" class="btn btn-primary" data-action="modal-cancel">'+esc(withClose||"Close")+'</button></div>';
+}
+function cuOpen(){
+  modalConfirm=null;
+  if(activeWithWork().length===0){ openModal(cuModalBase("Nothing to catch up on","You have no active course with remaining work.")); return; }
+  if(S.WEEK_ORDER.every(k=>!((state.settings.weekly[k]||0)>0))){ openModal(cuModalBase("No study time set","Every day is set to 0 minutes. Add some time in Settings, then come back.")); return; }
+  cuState=cuAnalyze();
+  const m=cuMissedSince();
+  if(m.count===0&&!cuState.risk){ openModal(cuModalBase("You are on track","Nothing was missed since your last plan and your deadlines are still reachable. No change needed.")); return; }
+  openModal(cuRender());
+}
+function cuRender(){
+  const a=cuState, m=cuMissedSince(), useB=a.opt==="B"&&a.reach;
+  const cur=useB?a.B:a.A, rows=useB?a.rowsB:a.rowsA, wk=cuWeek(cur);
+  const base=S.WEEK_ORDER.map(k=>state.settings.weekly[k]||0).find(v=>v>0)||0;
+  const intro=m.count>0
+    ? "You missed "+m.count+" session"+(m.count===1?"":"s")+" ("+S.fmtMin(m.min)+"). That happens to everyone, and nothing you completed is lost."
+    : "Some deadlines are now harder to reach. Here are two ways to adjust.";
+  const optA='<button type="button" class="choice-card cu-opt '+(a.opt==="A"?"selected":"")+'" data-action="cu-pick" data-opt="A"><span class="choice-title">Keep my daily time</span><span class="choice-hint">'+(a.risk?"Same minutes per day. Some courses will finish after their target date.":"Same minutes per day. Your deadlines stay reachable.")+'</span></button>';
+  const optB=a.risk?'<button type="button" class="choice-card cu-opt '+(a.opt==="B"?"selected":"")+'" data-action="cu-pick" data-opt="B" '+(a.reach?"":"disabled")+'><span class="choice-title">Keep my deadlines</span><span class="choice-hint">'+(a.reach?"+"+a.extra+" min on each study day (for example "+base+" → "+(base+a.extra)+" min). Rest days stay free.":"Not reachable: even +60 min a day cannot meet every deadline. Consider moving a target date.")+'</span></button>':"";
+  return '<h2 class="modal-title">Let\u2019s get you back on track</h2><p class="modal-body">'+esc(intro)+' Nothing changes until you tap Apply.</p><div class="cu-opts">'+optA+optB+'</div>'+cuRowsHTML(rows)+'<p class="cu-sum">Next 7 days: '+wk.days+" study day"+(wk.days===1?"":"s")+" · "+esc(S.fmtMin(wk.min))+'.'+(useB?" This raises your daily time by "+a.extra+" min. You can change it back in Settings.":"")+' Sessions you moved by hand will be planned again.</p><div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="modal-cancel">Not now</button><button type="button" class="btn btn-primary" data-action="cu-apply">Apply this plan</button></div>';
+}
+function cuPick(opt){
+  if(!cuState||(opt==="B"&&!cuState.reach)) return;
+  cuState.opt=opt; openModal(cuRender());
+}
+function cuApply(){
+  if(!cuState) return;
+  const useB=cuState.opt==="B"&&cuState.reach, today=S.todayStr(), extra=cuState.extra;
+  if(useB) for(const k of S.DAY_KEYS){ const c=state.settings.weekly[k]||0; state.settings.weekly[k]=c>0?Math.min(720,c+extra):0; }
+  S.autoMissPast(state,today);
+  const res=S.regenerate(state,today);
+  cuState=null; persist(); closeModal();
+  if(res.entries.length===0) toast("No sessions could be scheduled. Check your availability in Settings.","warn");
+  else toast("Plan updated"+(useB?": +"+extra+" min on each study day":"")+". Your completed progress is untouched.","success");
+  render();
+}
+function cuBanner(){
+  const m=cuMissedSince();
+  if(m.count===0||activeWithWork().length===0) return "";
+  return '<div class="card catchup-card no-print"><div class="catchup-ic">'+icon("reset")+'</div><div class="catchup-body"><strong>Missed a few sessions? It happens.</strong><span>'+m.count+" session"+(m.count===1?"":"s")+" · "+esc(S.fmtMin(m.min))+' since your last plan. Your progress is safe.</span></div><button type="button" class="btn btn-primary btn-sm" data-action="cu-open">Catch up</button></div>';
+}
+const _cuDash=dashboardHTML, _cuPlanHTML=planHTML, _cuAct=handleAction;
+dashboardHTML=function(){
+  const h=_cuDash(), b=cuBanner();
+  return b?h.replace('<div class="metrics">',()=>b+'<div class="metrics">'):h;
+};
+planHTML=function(){
+  let h=_cuPlanHTML(); const b=cuBanner();
+  if(b) h=h.replace('<div class="week-nav no-print">',()=>b+'<div class="week-nav no-print">');
+  return h.replace('<button type="button" class="btn btn-ghost" data-action="print-plan">',()=>'<button type="button" class="btn btn-secondary" data-action="cu-open">'+icon("reset")+'Catch up</button><button type="button" class="btn btn-ghost" data-action="print-plan">');
+};
+handleAction=function(action,el){
+  if(action==="cu-open"){ cuOpen(); return; }
+  if(action==="cu-pick"){ cuPick(el.dataset.opt); return; }
+  if(action==="cu-apply"){ cuApply(); return; }
+  return _cuAct(action,el);
+};
+
+/* ===== PATCH P4: Smart Course Import (paste right before init(); after P3) ===== */
+const IMP_EMPTY=()=>({title:"",text:"",rows:[],ignored:0,stamps:false,done:"0",speed:"1",target:"",error:""});
+let impState=IMP_EMPTY();
+const IMP_NOISE=/^(now playing|play all|shuffle|watched|new|cc|•|·|\d{1,4}\.?|[\d.,]+\s*[kmb]?\s*views?.*|.*\bago|\d+\s+videos?)$/i;
+function impClean(s){ return s.replace(/\(\s*\)|\[\s*\]/g,"").replace(/^\s*\d{1,3}\s*[.)]\s+/,"").replace(/[\s\-–—|:•·]+$/,"").replace(/^[\s\-–—|:•·]+/,"").trim().slice(0,120); }
+function impSec(t){ return t.split(":").reduce((a,p)=>a*60+Number(p),0); }
+function impClock(sec){ const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60; return h?h+":"+pad2(m)+":"+pad2(s):m+":"+pad2(s); }
+function impDur(v){ const r=parseDuration(v); return r.ok?r.sec:0; }
+function impParse(text){
+  const items=[];
+  for(const raw of String(text||"").split(/\r?\n/)){
+    const line=raw.trim();
+    if(!line||IMP_NOISE.test(line)) continue;
+    const times=line.match(/(?:\d{1,2}:)?\d{1,3}:[0-5]\d/g);
+    if(!times){ items.push({text:line}); continue; }
+    const time=times[times.length-1], at=line.lastIndexOf(time);
+    items.push({time,rest:impClean(line.slice(0,at)+line.slice(at+time.length)),first:at===0});
+  }
+  const timed=items.filter(x=>x.time);
+  const stamps=timed.length>=2&&timed.every(x=>x.first&&x.rest)&&impSec(timed[0].time)===0&&timed.every((x,i)=>i===0||impSec(x.time)>impSec(timed[i-1].time));
+  let rows=[];
+  if(stamps){
+    rows=timed.map((x,i)=>({title:x.rest,dur:timed[i+1]?impClock(impSec(timed[i+1].time)-impSec(x.time)):""}));
+  } else {
+    const d=items.findIndex(x=>x.time&&!x.rest), w=items.findIndex(x=>!x.time);
+    const durFirst=d>=0&&(w<0||d<w);
+    let lastText="", pending="";
+    for(const x of items){
+      if(x.time&&x.rest){ if(pending){ rows.push({title:"",dur:pending}); pending=""; } rows.push({title:x.rest,dur:x.time}); lastText=""; }
+      else if(x.time){
+        if(durFirst){ if(pending) rows.push({title:"",dur:pending}); pending=x.time; }
+        else { rows.push({title:lastText,dur:x.time}); lastText=""; }
+      }
+      else if(durFirst){ if(pending){ rows.push({title:impClean(x.text),dur:pending}); pending=""; } }
+      else lastText=impClean(x.text);
+    }
+    if(pending) rows.push({title:"",dur:pending});
+    rows=rows.filter(r=>impDur(r.dur)>0);
+  }
+  rows=rows.slice(0,500).map((r,i)=>({title:r.title||"Lesson "+(i+1),dur:r.dur}));
+  const named=rows.filter(r=>!/^Lesson \d+$/.test(r.title)).length, withInline=items.filter(x=>x.time&&x.rest).length;
+  return {rows,stamps,ignored:Math.max(0,items.filter(x=>!x.time).length-Math.max(0,named-withInline))};
+}
+function impCourse(){
+  const lessons=impState.rows.map((r,i)=>({sec:impDur(r.dur),done:i<(parseInt(impState.done,10)||0),title:r.title.trim()||"Lesson "+(i+1)}));
+  return {id:S.uid(),title:impState.title.trim().slice(0,80),provider:"",inputMode:"lessons",totalSec:lessons.reduce((a,l)=>a+l.sec,0),completedSec:0,lessons,partialSec:0,speed:Number(impState.speed)||1,practiceMin:0,practiceDoneMin:0,effort:1,targetDate:S.isValidDateStr(impState.target)?impState.target:null,priority:"medium",status:"active",colorIndex:state.courses.length%6,isSample:false,createdAt:Date.now(),updatedAt:Date.now()};
+}
+function impActions(primary,label,secondary,secLabel){
+  return '<div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="'+secondary+'">'+secLabel+'</button><button type="button" class="btn btn-primary" data-action="'+primary+'">'+label+'</button></div>';
+}
+function impError(){ return impState.error?'<p class="field-err" role="alert">'+esc(impState.error)+'</p>':""; }
+function impPasteHTML(){
+  return '<h2 class="modal-title">Import a lesson list</h2><p class="modal-body">Paste lesson titles with their durations, for example copied from a playlist page. You will check everything before anything is saved.</p><div class="field"><label class="label" for="imp-name">Course title</label><input type="text" id="imp-name" maxlength="80" dir="auto" data-imp="title" value="'+esc(impState.title)+'"/></div><div class="field"><label class="label" for="imp-text">Lessons</label><textarea id="imp-text" dir="auto" data-imp="text" placeholder="Introduction 12:30&#10;Variables 35:00&#10;Loops 1:15:00">'+esc(impState.text)+'</textarea></div>'+impError()+impActions("imp-review","Review lessons","modal-cancel","Cancel");
+}
+function impReviewHTML(){
+  const rows=impState.rows, bad=rows.filter(r=>!impDur(r.dur)).length, total=rows.reduce((a,r)=>a+impDur(r.dur),0);
+  let finish="";
+  if(rows.length&&!bad){
+    const draft=impCourse(); draft.title=draft.title||"New course";
+    const res=S.generatePlan({courses:state.courses.concat([draft]),settings:state.settings,today:S.todayStr()});
+    const left=S.computeStats(draft).remEffort, leftOver=res.warnings.some(w=>w.type==="horizon"&&w.courses.includes(draft.id));
+    if(left>0.004) finish=res.finishDates[draft.id]&&!leftOver?" Estimated finish: "+fmtDateLong(res.finishDates[draft.id])+".":" It does not fit in the next 90 days.";
+  }
+  return '<h2 class="modal-title">Check your lessons</h2><p class="modal-body">'+rows.length+" lesson"+(rows.length===1?"":"s")+" · "+esc(S.fmtSec(total))+"."+esc(finish)+(impState.stamps?" These look like chapter start times, so lengths were calculated. Fill in the last one.":"")+(impState.ignored?" "+impState.ignored+" other line(s) were ignored.":"")+'</p><div class="imp-list">'+rows.map((r,i)=>'<div class="imp-row"><span class="imp-n">'+(i+1)+'</span><input type="text" class="imp-t" dir="auto" maxlength="120" data-imp="rtitle" data-i="'+i+'" value="'+esc(r.title)+'" aria-label="Lesson '+(i+1)+' title"/><input type="text" class="imp-d'+(impDur(r.dur)?"":" bad")+'" data-imp="rdur" data-i="'+i+'" value="'+esc(r.dur)+'" placeholder="M:SS" aria-label="Lesson '+(i+1)+' length"/><button type="button" class="icon-btn" data-action="imp-remove" data-i="'+i+'" aria-label="Remove lesson '+(i+1)+'">'+icon("x")+'</button></div>').join("")+'</div><div class="grid-2"><div class="field"><label class="label" for="imp-done">Already watched (first lessons)</label><input type="number" id="imp-done" min="0" max="'+rows.length+'" data-imp="done" value="'+esc(impState.done)+'"/></div><div class="field"><label class="label" for="imp-speed">Playback speed</label><select id="imp-speed" data-imp="speed">'+S.SPEEDS.map(v=>'<option value="'+v+'" '+(Number(impState.speed)===v?"selected":"")+'>'+v+'x</option>').join("")+'</select></div></div><div class="field"><label class="label" for="imp-target">Target date (optional)</label><input type="date" id="imp-target" data-imp="target" min="'+S.todayStr()+'" value="'+esc(impState.target)+'"/></div><p class="hint">Creating the course rebuilds your upcoming plan.</p>'+impError()+impActions("imp-create","Create course","imp-back","Back");
+}
+function impShow(html){
+  const box=document.getElementById("modal-content"), y=box.scrollTop;
+  openModal(html); box.scrollTop=y;
+}
+function impReview(){
+  if(!impState.title.trim()){ impState.error="Add a course title."; impShow(impPasteHTML()); return; }
+  const p=impParse(impState.text);
+  if(!p.rows.length){ impState.error="No durations found. Each lesson needs a length such as 12:30."; impShow(impPasteHTML()); return; }
+  Object.assign(impState,p,{error:""}); openModal(impReviewHTML()); document.getElementById("modal-content").scrollTop=0;
+}
+function impCreate(){
+  const n=impState.rows.length, done=Number(impState.done||0);
+  impState.error="";
+  if(!n) impState.error="There are no lessons left.";
+  else if(impState.rows.some(r=>!impDur(r.dur))) impState.error="Fix the lengths marked in red (M:SS or H:MM:SS).";
+  else if(!Number.isInteger(done)||done<0||done>n) impState.error="Already watched must be between 0 and "+n+".";
+  if(impState.error){ impShow(impReviewHTML()); return; }
+  const course=impCourse();
+  if(done===n) course.status="completed";
+  state.courses.push(course); state.settings.onboarded=true;
+  const res=S.regenerate(state,S.todayStr());
+  persist(); closeModal(); wizard.active=false; impState=IMP_EMPTY();
+  if(course.status!=="completed"&&!res.entries.some(e=>e.courseId===course.id)) toast("Course saved, but no sessions could be scheduled. Check your availability in Settings.","warn");
+  else toast("Course imported with "+n+" lesson"+(n===1?"":"s")+".","success");
+  location.hash="#/dashboard"; render();
+}
+function impKeepTitles(src,out){
+  if(!out||out.inputMode!=="lessons"||!src||!Array.isArray(src.lessons)) return;
+  const valid=src.lessons.slice(0,MAX_LESSONS).filter(l=>isObj(l)&&int(l.sec,1,86400,0)>0);
+  out.lessons.forEach((l,i)=>{ const title=valid[i]&&str(valid[i].title,120); if(title) l.title=title; });
+}
+const _impSan=sanitizeCourse, _impSubmit=submitCourseForm, _impWizard=wizardHTML, _impDetail=courseDetailHTML, _impAct=handleAction;
+sanitizeCourse=function(c,strict){ const out=_impSan(c,strict); impKeepTitles(c,out); return out; };
+try{
+  const ls=getLS(), saved=ls&&JSON.parse(ls.getItem(STORAGE_KEY));
+  if(saved&&Array.isArray(saved.courses)) saved.courses.forEach(c=>impKeepTitles(c,c&&courseById(c.id)));
+}catch(e){}
+submitCourseForm=function(){
+  const c=editingId?courseById(editingId):null, old=c&&c.lessons?c.lessons.slice():[];
+  _impSubmit();
+  if(!c||c.inputMode!=="lessons"||!old.length) return;
+  const used=new Set();
+  c.lessons.forEach((l,i)=>{
+    let j=old[i]&&old[i].sec===l.sec&&!used.has(i)?i:old.findIndex((o,k)=>!used.has(k)&&o.sec===l.sec);
+    if(j>=0){ used.add(j); if(old[j].title) l.title=old[j].title; }
+  });
+  persist();
+};
+wizardHTML=function(){
+  const h=_impWizard();
+  if(wizard.step!==1) return h;
+  return h.replace('<div class="field"><label class="label" for="wz-title">',()=>'<button type="button" class="btn btn-secondary imp-link" data-action="imp-open">'+icon("upload")+'Import a lesson list</button><div class="field"><label class="label" for="wz-title">');
+};
+courseDetailHTML=function(id){
+  const h=_impDetail(id), c=courseById(id);
+  if(!c||c.inputMode!=="lessons") return h;
+  return h.replace(/data-idx="(\d+)"[^>]*\/><span>/g,(m,i)=>{ const l=c.lessons[Number(i)]; return l&&l.title?m+'<bdi>'+esc(l.title)+'</bdi>&nbsp;· ':m; });
+};
+handleAction=function(action,el){
+  if(action==="imp-open"){ impState.error=""; openModal(impPasteHTML()); return; }
+  if(action==="imp-review"){ impReview(); return; }
+  if(action==="imp-back"){ impState.error=""; openModal(impPasteHTML()); return; }
+  if(action==="imp-remove"){ impState.rows.splice(Number(el.dataset.i),1); impShow(impReviewHTML()); return; }
+  if(action==="imp-create"){ impCreate(); return; }
+  return _impAct(action,el);
+};
+document.addEventListener("input",e=>{
+  const el=e.target, key=el.dataset&&el.dataset.imp;
+  if(!key) return;
+  const row=impState.rows[Number(el.dataset.i)];
+  if(key==="rtitle"){ if(row) row.title=el.value; }
+  else if(key==="rdur"){ if(row){ row.dur=el.value.trim(); el.classList.toggle("bad",!impDur(row.dur)); } }
+  else impState[key]=el.value;
+});
+
+/* ===== PATCH P5: offline support (paste right before init(); after P4) ===== */
+if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){
+  window.addEventListener("load",()=>{
+    navigator.serviceWorker.register("sw.js").then(reg=>{
+      reg.addEventListener("updatefound",()=>{
+        const w=reg.installing;
+        if(w) w.addEventListener("statechange",()=>{
+          if(w.state==="installed"&&navigator.serviceWorker.controller) toast("A new version is ready. Reload to update.","info");
+        });
+      });
+    }).catch(()=>{});
+  });
+}
+
+/* ===== PATCH P6: Languages EN / FR / AR with RTL (paste right before init(); after P5) ===== */
+const I18N_DATA={"k":{"app.name":["CoursePace","CoursePace"],"app.tagline":["Terminez ce que vous commencez.","أكمِل ما بدأته."],"nav.dashboard":["Tableau de bord","لوحة التحكم"],"nav.plan":["Planning","الخطة"],"nav.timer":["Minuteur","المؤقّت"],"nav.settings":["Réglages","الإعدادات"],"nav.add":["Ajouter un cours","إضافة دورة"],"common.save":["Enregistrer","حفظ"],"common.cancel":["Annuler","إلغاء"],"common.delete":["Supprimer","حذف"],"common.edit":["Modifier","تعديل"],"common.back":["Retour","رجوع"],"common.close":["Fermer","إغلاق"],"common.details":["Détails","التفاصيل"],"common.min":["min","د"],"common.done":["Terminée","منجزة"],"common.missed":["Pas encore terminée","غير مكتملة بعد"],"common.planned":["Prévue","مخطَّطة"],"common.active":["Actif","نشطة"],"common.paused":["En pause","متوقفة مؤقتًا"],"common.completed":["Terminé","مكتملة"],"common.high":["Haute","عالية"],"common.medium":["Moyenne","متوسطة"],"common.low":["Basse","منخفضة"],"common.today":["Aujourd’hui","اليوم"],"common.restDay":["Jour de repos","يوم راحة"],"common.vacation":["Vacances","عطلة"],"common.none":["Aucun","لا شيء"],"common.undo":["Annuler l’action","تراجع"],"common.move":["Déplacer","نقل"],"common.dismiss":["Ignorer","تجاهل"],"common.optional":["facultatif","اختياري"],"days.mon":["Lundi","الاثنين"],"days.tue":["Mardi","الثلاثاء"],"days.wed":["Mercredi","الأربعاء"],"days.thu":["Jeudi","الخميس"],"days.fri":["Vendredi","الجمعة"],"days.sat":["Samedi","السبت"],"days.sun":["Dimanche","الأحد"],"daysShort.mon":["lun.","اثن"],"daysShort.tue":["mar.","ثلا"],"daysShort.wed":["mer.","أرب"],"daysShort.thu":["jeu.","خمي"],"daysShort.fri":["ven.","جمع"],"daysShort.sat":["sam.","سبت"],"daysShort.sun":["dim.","أحد"],"banner.memory":["L’enregistrement est bloqué dans cet aperçu : vos données seront perdues à sa fermeture. Ouvrez ce fichier dans Chrome pour les conserver, ou exportez une sauvegarde JSON.","الحفظ محظور في هذه المعاينة، لذلك ستضيع بياناتك عند إغلاقها. افتح هذا الملف في Chrome للاحتفاظ ببياناتك، أو صدِّر نسخة احتياطية JSON."],"toast.recovered":["Les données enregistrées étaient corrompues. Nouveau départ ; une copie brute a été conservée sous une clé séparée.","كانت البيانات المحفوظة تالفة. بدأنا من جديد، وتم الاحتفاظ بنسخة خام تحت مفتاح منفصل."],"toast.quota":["Enregistrement impossible : le stockage est plein. Exportez le JSON maintenant pour garder vos données.","تعذّر الحفظ: مساحة التخزين ممتلئة. صدِّر ملف JSON الآن للاحتفاظ ببياناتك."],"toast.autoMissed":["{n} séance(s) passée(s) marquée(s) comme non terminée(s). Replanifiez pour les rattraper.","تم وسم {n} من الحصص السابقة بأنها غير مكتملة بعد. أعِد التخطيط لتعويضها."],"toast.dataChanged":["Les données ont changé dans un autre onglet. Affichage actualisé.","تغيّرت البيانات في تبويب آخر. تم تحديث العرض."],"toast.courseAdded":["Cours ajouté.","تمت إضافة الدورة."],"toast.courseUpdated":["Cours mis à jour.","تم تحديث الدورة."],"toast.courseDeleted":["Cours supprimé. L’historique enregistré a été conservé.","تم حذف الدورة. وبقي السجل المحفوظ."],"toast.coursePaused":["Cours mis en pause. Les séances à venir ont été retirées. Replanifiez pour combler le vide.","تم إيقاف الدورة مؤقتًا وإزالة حصصها القادمة. أعِد التخطيط لسدّ الفراغ."],"toast.courseResumed":["Cours repris. Replanifiez pour le programmer.","تم استئناف الدورة. أعِد التخطيط لجدولتها."],"toast.courseCompleted":["Cours marqué comme terminé. Bravo !","تم وسم الدورة كمكتملة. أحسنت!"],"toast.courseFinished":["{title} a atteint 100 %. Marqué comme terminé.","وصلت «{title}» إلى 100%. تم وسمها كمكتملة."],"toast.logged":["{n} min enregistrées pour « {title} ».","تم تسجيل {n} د في «{title}»."],"toast.alreadyComplete":["Rien à enregistrer : ce cours est déjà terminé.","لا شيء لتسجيله: هذه الدورة مكتملة بالفعل."],"toast.sessionDone":["Séance terminée. Progression mise à jour.","اكتملت الحصة. تم تحديث التقدّم."],"toast.sessionMissed":["Pas encore terminée. Replanifiez pour récupérer le temps.","غير مكتملة بعد. أعِد التخطيط لاستعادة الوقت."],"toast.sessionUndone":["Validation annulée. Progression restaurée.","تم التراجع عن الإكمال. استُعيد التقدّم."],"toast.sessionMoved":["Séance déplacée au {date}.","تم نقل الحصة إلى {date}."],"toast.moveOverCap":["Attention : le {date} dépasse maintenant le temps disponible.","تنبيه: يتجاوز يوم {date} الآن الوقت المتاح."],"toast.moveExcluded":["Attention : le {date} est un jour de vacances ou de repos.","تنبيه: يوم {date} هو يوم عطلة أو راحة."],"toast.replanned":["Planning reconstruit. L’historique terminé et non terminé a été conservé.","أُعيد بناء الخطة. وبقي سجل المنجز وغير المكتمل كما هو."],"toast.nothingToPlan":["Rien à planifier : aucun cours actif avec du travail restant.","لا شيء للتخطيط: لا توجد دورة نشطة فيها عمل متبقٍّ."],"toast.sampleLoaded":["Données d’exemple chargées. Explorez librement, puis supprimez-les dans les Réglages.","تم تحميل بيانات تجريبية. استكشف بحرية، ثم احذفها من الإعدادات."],"toast.sampleCleared":["Cours d’exemple supprimés.","تمت إزالة الدورات التجريبية."],"toast.cleared":["Toutes les données de cet appareil ont été effacées.","تم مسح كل البيانات على هذا الجهاز."],"toast.imported":["Sauvegarde importée.","تم استيراد النسخة الاحتياطية."],"toast.importError":["Échec de l’import : {reason}","فشل الاستيراد: {reason}"],"toast.exported":["Téléchargement lancé : {name}","بدأ التنزيل: {name}"],"toast.breakStarted":["Concentration terminée. La pause commence.","انتهى وقت التركيز. بدأت الاستراحة."],"toast.breakOver":["Pause terminée. Prêt pour un autre tour ?","انتهت الاستراحة. هل أنت جاهز لجولة أخرى؟"],"toast.focusDone":["Séance de concentration terminée. Enregistrez vos minutes ci-dessous.","انتهت جلسة التركيز. سجّل دقائقك في الأسفل."],"toast.lessThanMinute":["Moins d’une minute de concentration. Continuez encore un peu.","أقل من دقيقة تركيز. واصل قليلًا بعد."],"toast.availabilitySaved":["Disponibilités enregistrées. Replanifiez votre semaine pour les appliquer.","تم حفظ الأوقات المتاحة. أعِد تخطيط أسبوعك لتطبيقها."],"toast.excludeAdded":["Le {date} est marqué comme vacances.","تم وسم {date} كيوم عطلة."],"toast.excludeRemoved":["Le {date} est de nouveau disponible.","أصبح {date} متاحًا من جديد."],"toast.excludeHasSessions":["Ce jour contient encore des séances prévues. Replanifiez pour les déplacer.","ما زالت في هذا اليوم حصص مخطّطة. أعِد التخطيط لنقلها."],"toast.progressSaved":["Progression mise à jour.","تم تحديث التقدّم."],"toast.needCourse":["Ajoutez d’abord un cours.","أضف دورة أولًا."],"toast.pickCourse":["Choisissez un cours auquel rattacher le temps.","اختر دورة لتسجيل الوقت فيها."],"toast.planCreated":["Planning créé. Séances programmées.","تم إنشاء الخطة وجدولة الحصص."],"errors.import.toobig":["fichier trop volumineux (2 Mo max).","الملف كبير جدًا (الحد الأقصى 2 ميغابايت)."],"errors.import.json":["JSON non valide.","ملف JSON غير صالح."],"errors.import.shape":["structure de données inattendue.","بنية البيانات غير متوقعة."],"errors.import.version":["version de sauvegarde non prise en charge.","إصدار النسخة الاحتياطية غير مدعوم."],"dash.title":["Tableau de bord","لوحة التحكم"],"dash.sub":["Vos cours, à votre rythme.","دوراتك، بإيقاعك."],"dash.stat.active":["Cours actifs","الدورات النشطة"],"dash.stat.remaining":["Effort restant","الجهد المتبقي"],"dash.stat.progress":["Progression globale","التقدّم الإجمالي"],"dash.stat.today":["Prévu aujourd’hui","المخطَّط اليوم"],"dash.stat.deadline":["Prochaine échéance","أقرب موعد نهائي"],"dash.stat.week":["Cette semaine","هذا الأسبوع"],"dash.stat.weekVal":["{n} terminées · {m}","{n} منجزة · {m}"],"dash.deadline.none":["Aucune échéance","لا مواعيد نهائية"],"dash.deadline.overdue":["En retard de {n} j","متأخرة {n} ي"],"dash.deadline.today":["Aujourd’hui","اليوم"],"dash.deadline.in":["Dans {n} j · {date}","بعد {n} ي · {date}"],"dash.today.title":["Programme du jour","خطة اليوم"],"dash.today.empty":["Rien de prévu aujourd’hui. Générez un planning pour remplir vos jours disponibles.","لا شيء مخطَّط اليوم. أنشئ خطة لملء أيامك المتاحة."],"dash.today.rest":["Jour de repos aujourd’hui. Profitez-en.","اليوم يوم راحة. استمتع به."],"dash.today.generate":["Générer le planning","إنشاء الخطة"],"dash.today.doneToday":["{m} effectuées aujourd’hui","أنجزت {m} اليوم"],"dash.courses.title":["Vos cours","دوراتك"],"dash.courses.empty.title":["Aucun cours pour l’instant","لا توجد دورات بعد"],"dash.courses.empty.d":["Ajoutez votre premier cours, ou chargez des données d’exemple pour voir comment tout s’articule.","أضف دورتك الأولى، أو حمّل بيانات تجريبية لترى كيف يعمل كل شيء معًا."],"dash.course.left":["{t} restantes","متبقٍّ {t}"],"dash.course.target":["Objectif : {date}","الموعد: {date}"],"dash.chart.title":["Cette semaine","هذا الأسبوع"],"dash.chart.hint":["Votre semaine planifiée, en direct.","أسبوعك المخطَّط، مباشرةً."],"form.add.title":["Ajouter un cours","إضافة دورة"],"form.edit.title":["Modifier le cours","تعديل الدورة"],"form.title":["Titre du cours","عنوان الدورة"],"form.title.ph":["ex. JavaScript pour débutants","مثال: أساسيات جافاسكريبت"],"form.provider":["D’où vient-il ?","من أين هي؟"],"form.provider.ph":["ex. Coursera, YouTube, Udemy","مثال: Coursera أو YouTube أو Udemy"],"form.structure":["Comment est-il structuré ?","كيف هي مُنظَّمة؟"],"form.structure.total":["Cours vidéo","دورة فيديو"],"form.structure.totalHint":["Une durée totale : le cas le plus courant","مدة إجمالية واحدة، وهي الأكثر شيوعًا"],"form.structure.lessons":["Leçons individuelles","دروس منفصلة"],"form.structure.lessonsHint":["Collez une liste de durées de leçons","الصق قائمة بمدد الدروس"],"form.mode":["Comment voulez-vous le mesurer ?","كيف تريد قياسها؟"],"form.mode.total":["Durée vidéo totale","إجمالي مدة الفيديو"],"form.mode.lessons":["Liste de leçons","قائمة الدروس"],"form.mode.hint":["Changer le mode de saisie remet à zéro la durée terminée.","تغيير طريقة الإدخال يعيد المقدار المنجز إلى الصفر."],"form.total":["Durée vidéo totale","إجمالي مدة الفيديو"],"form.hours":["Heures","ساعات"],"form.minutes":["Minutes","دقائق"],"form.lessons":["Durées des leçons (une par ligne)","مدد الدروس (واحدة في كل سطر)"],"form.lessons.ph":["12:30\n35:00\n1:15:00","12:30\n35:00\n1:15:00"],"form.lessons.hint":["Utilisez M:SS ou H:MM:SS. Les lignes vides sont ignorées. Modifier la liste conserve le nombre de leçons terminées.","استخدم الصيغة M:SS أو H:MM:SS. تُتجاهل الأسطر الفارغة. تعديل القائمة يحافظ على عدد الدروس المكتملة."],"form.completed":["Déjà terminé","المنجز مسبقًا"],"form.completedLessons":["Leçons terminées (nombre)","الدروس المكتملة (العدد)"],"form.speed":["Vitesse de lecture","سرعة التشغيل"],"form.practice":["Temps de pratique / notes (minutes)","وقت التمارين / الملاحظات (بالدقائق)"],"form.practice.hint":["Temps pratique supplémentaire pour tout le cours. Non divisé par la vitesse.","وقت عملي إضافي للدورة كلها. لا يُقسَّم على السرعة."],"form.effort":["Facteur d’effort","معامل الجهد"],"form.effort.hint":["1,0x = simple visionnage. Plus la valeur est haute, plus on prévoit de pauses, de retours en arrière et de prise de notes.","1.0x = مشاهدة فقط. القيم الأعلى تتيح وقتًا للتوقف والإعادة وتدوين الملاحظات."],"form.effort.watch":["Regarder seulement","مشاهدة فقط"],"form.effort.notes":["Regarder et prendre des notes","مشاهدة وتدوين ملاحظات"],"form.effort.practice":["Regarder, prendre des notes et pratiquer","مشاهدة وتدوين وتطبيق"],"form.effort.deep":["Étude approfondie : lente et minutieuse","دراسة معمّقة: بطيئة ودقيقة"],"form.target":["Date cible","التاريخ المستهدف"],"form.target.hint":["Facultatif. Sert à l’ordre et aux alertes, jamais une garantie.","اختياري. يُستخدم للترتيب والتنبيهات، وليس ضمانًا."],"form.priority":["Priorité","الأولوية"],"form.status":["Statut","الحالة"],"form.submit.add":["Ajouter le cours","إضافة الدورة"],"form.submit.edit":["Enregistrer les modifications","حفظ التعديلات"],"form.err.summary":["Veuillez corriger ce qui suit :","يرجى تصحيح ما يلي:"],"form.err.title":["Le titre est obligatoire (1 à 80 caractères).","العنوان مطلوب (من 1 إلى 80 حرفًا)."],"form.err.hours":["Les heures doivent être un nombre entier de 0 à 999.","يجب أن تكون الساعات عددًا صحيحًا من 0 إلى 999."],"form.err.minutes":["Les minutes doivent être un nombre entier de 0 à 59.","يجب أن تكون الدقائق عددًا صحيحًا من 0 إلى 59."],"form.err.total":["La durée totale doit être supérieure à 0 et d’au plus 1 000 heures.","يجب أن تكون المدة الإجمالية أكبر من 0 وألا تتجاوز 1000 ساعة."],"form.err.completed":["La durée terminée doit être au format H:MM valide.","يجب أن يكون الوقت المنجز بصيغة H:MM صحيحة."],"form.err.completedMax":["La durée terminée ne peut pas dépasser la durée totale.","لا يمكن أن يتجاوز الوقت المنجز المدة الإجمالية."],"form.err.completedLessons":["Les leçons terminées doivent être un nombre entier de 0 à {n}.","يجب أن تكون الدروس المكتملة عددًا صحيحًا من 0 إلى {n}."],"form.err.lessons":["Ajoutez au moins une durée de leçon valide.","أضف مدة درس صالحة واحدة على الأقل."],"form.err.lessonsLine":["Ligne {n} : « {raw} » — {msg}","السطر {n}: «{raw}» — {msg}"],"form.err.line.format":["utilisez M:SS ou H:MM:SS, par exemple 12:30 ou 1:15:00.","استخدم الصيغة M:SS أو H:MM:SS، مثل 12:30 أو 1:15:00."],"form.err.line.zero":["la durée doit être supérieure à zéro.","يجب أن تكون المدة أكبر من صفر."],"form.err.line.long":["une leçon ne peut pas dépasser 24 heures.","لا يمكن أن يتجاوز الدرس الواحد 24 ساعة."],"form.err.line.toomany":["trop de leçons (1 000 max).","عدد الدروس كبير جدًا (الحد الأقصى 1000)."],"form.err.practice":["Les minutes de pratique doivent être un nombre entier de 0 à 6 000.","يجب أن تكون دقائق التطبيق عددًا صحيحًا من 0 إلى 6000."],"form.err.date":["La date cible n’est pas une date valide.","التاريخ المستهدف ليس تاريخًا صالحًا."],"form.target.past":["Cette date est passée. Elle sera considérée comme en retard.","هذا التاريخ في الماضي، وسيُعامَل على أنه متأخر."],"details.breakdown":["Répartition du temps","تفصيل الوقت"],"details.total":["Vidéo d’origine","الفيديو الأصلي"],"details.completed":["Terminé","المنجز"],"details.remVideo":["Vidéo restante","الفيديو المتبقي"],"details.watch":["Temps de visionnage à {speed}x","وقت المشاهدة بسرعة {speed}x"],"details.practiceLeft":["Pratique / notes restantes","التمارين / الملاحظات المتبقية"],"details.effortLine":["Facteur d’effort","معامل الجهد"],"details.remEffort":["Effort total restant","إجمالي الجهد المتبقي"],"details.finish":["Fin estimée","النهاية المقدَّرة"],"details.finish.none":["Pas encore planifiée","لم تُجدوَل بعد"],"details.finish.note":["Estimation basée sur le planning actuel. Pas une garantie.","تقدير مبني على الخطة الحالية، وليس ضمانًا."],"details.update":["Mettre à jour la progression","تحديث التقدّم"],"details.updateLessons":["Cochez les leçons","علِّم الدروس المنجزة"],"details.practiceDone":["Pratique effectuée (min)","التطبيق المنجز (د)"],"details.log":["Enregistrer du temps d’étude","تسجيل وقت دراسة"],"details.log.ph":["Minutes réellement étudiées","الدقائق التي درستها فعلًا"],"details.history":["Historique récent","السجل الأخير"],"details.history.empty":["Aucune séance enregistrée.","لا توجد حصص مسجَّلة بعد."],"details.pause":["Mettre en pause","إيقاف مؤقت"],"details.resume":["Reprendre","استئناف"],"details.complete":["Marquer comme terminé","وسم كمكتملة"],"details.delete.title":["Supprimer ce cours ?","حذف هذه الدورة؟"],"details.delete.body":["« {title} » et ses séances prévues seront supprimés. L’historique enregistré est conservé. Action irréversible.","ستُحذف «{title}» وحصصها المخطَّطة. سيبقى السجل المحفوظ. لا يمكن التراجع عن هذا."],"details.complete.title":["Marquer comme terminé ?","وسم كمكتملة؟"],"details.complete.body":["« {title} » passera à 100 % et ses séances futures seront retirées.","ستصبح «{title}» 100% وستُزال حصصها المخطَّطة القادمة."],"details.done.banner":["Cours terminé. Bien joué.","اكتملت الدورة. أحسنت."],"details.lessons.count":["{done}/{total} leçons terminées","{done}/{total} دروس منجزة"],"plan.title":["Planning de la semaine","خطة الأسبوع"],"plan.sub":["Les blocs s’adaptent à votre disponibilité réelle.","الفترات تتكيّف مع وقتك المتاح فعلًا."],"plan.replan":["Replanifier mon travail restant","إعادة تخطيط ما تبقّى من عملي"],"plan.regenerate":["Régénérer","إعادة الإنشاء"],"plan.print":["Imprimer / Enregistrer en PDF","طباعة / حفظ PDF"],"plan.empty.title":["Pas encore de planning","لا توجد خطة بعد"],"plan.empty.d":["Définissez vos disponibilités dans les Réglages, puis générez un planning à partir du travail restant.","حدِّد أوقاتك المتاحة في الإعدادات، ثم أنشئ خطة من العمل المتبقي."],"plan.cap":["{m} min disponibles","{m} د متاحة"],"plan.load":["{used}/{cap} min","{used}/{cap} د"],"plan.over":["Dépassement de {m} min","تجاوز بمقدار {m} د"],"plan.warnings":["Alertes","تنبيهات"],"plan.warn.no-days":["Aucun jour disponible : chaque jour est à 0 ou exclu. Corrigez vos disponibilités dans les Réglages.","لا توجد أيام متاحة: كل الأيام مضبوطة على 0 أو مستثناة. صحّح الأوقات المتاحة في الإعدادات."],"plan.warn.horizon":["Une partie du travail ne tient pas dans les 90 prochains jours. Ajoutez du temps disponible ou baissez le facteur d’effort.","جزء من العمل لا يتّسع في الأيام التسعين القادمة. أضف وقتًا متاحًا أو خفّض معامل الجهد."],"plan.warn.late":["« {title} » devrait se terminer le {finish}, après sa date cible du {target}.","من المتوقع أن تنتهي «{title}» في {finish}، أي بعد موعدها المستهدف {target}."],"plan.warn.late.none":["« {title} » ne peut pas être programmé avant sa date cible du {target}.","لا يمكن جدولة «{title}» قبل موعدها المستهدف {target}."],"plan.warn.capacity":["D’ici le {target}, il vous faut environ {need} min, mais seulement {have} min sont disponibles. Les échéances entrent en conflit.","بحلول {target} تحتاج نحو {need} د، لكن المتاح {have} د فقط. المواعيد النهائية متعارضة."],"plan.warn.overdue":["« {title} » a une date cible dans le passé.","«{title}» لها تاريخ مستهدف في الماضي."],"plan.warn.overcap":["{date} : {used} min prévues dépassent les {cap} min disponibles.","{date}: المخطَّط {used} د يتجاوز المتاح {cap} د."],"plan.replan.title":["Replanifier le travail restant ?","إعادة تخطيط العمل المتبقي؟"],"plan.replan.body":["Les séances futures prévues (y compris celles déplacées à la main) sont reconstruites à partir de ce qui reste. L’historique des séances terminées et manquées reste intact.","ستُبنى الحصص القادمة (بما فيها التي نقلتها يدويًا) من جديد حسب ما تبقّى. يبقى سجل المنجز وغير المكتمل كما هو."],"plan.move.title":["Déplacer la séance","نقل الحصة"],"plan.move.date":["Nouvelle date","التاريخ الجديد"],"plan.move.submit":["Déplacer","نقل"],"plan.exclude.on":["Marquer en vacances","وسم كعطلة"],"plan.exclude.off":["Retirer les vacances","إلغاء العطلة"],"plan.prev":["Semaine précédente","الأسبوع السابق"],"plan.next":["Semaine suivante","الأسبوع التالي"],"plan.thisWeek":["Cette semaine","هذا الأسبوع"],"plan.print.header":["CoursePace — planning de la semaine","CoursePace — خطة الأسبوع"],"plan.print.generated":["Généré le {date}","أُنشئت في {date}"],"aria.done":["Marquer comme terminée","وسم كمنجزة"],"aria.missed":["Marquer comme non terminée","وسم كغير مكتملة بعد"],"aria.move":["Déplacer à un autre jour","نقل إلى يوم آخر"],"aria.undo":["Annuler la validation","التراجع عن الإكمال"],"aria.lateDone":["Marquer comme terminée en retard","وسم كمنجزة متأخرة"],"timer.title":["Minuteur de concentration","مؤقّت التركيز"],"timer.sub":["Un bloc à la fois.","فترة واحدة في كل مرة."],"timer.focus":["Concentration","تركيز"],"timer.break":["Pause","استراحة"],"timer.ready":["Prêt","جاهز"],"timer.focusLen":["Durée de concentration (min)","مدة التركيز (د)"],"timer.breakLen":["Durée de la pause (min)","مدة الاستراحة (د)"],"timer.breakOff":["0 = pas de pause","0 = بلا استراحة"],"timer.course":["Enregistrer les minutes dans","سجِّل الدقائق في"],"timer.course.none":["Aucun cours actif. Ajoutez-en un pour enregistrer du temps.","لا توجد دورات نشطة. أضف واحدة لتسجيل الوقت."],"timer.start":["Démarrer","ابدأ"],"timer.pause":["Pause","إيقاف مؤقت"],"timer.resume":["Reprendre","استئناف"],"timer.reset":["Réinitialiser","إعادة ضبط"],"timer.stopLog":["Arrêter et enregistrer","إيقاف وتسجيل"],"timer.skipBreak":["Passer la pause","تخطّي الاستراحة"],"timer.pending":["Vous avez travaillé {n} min. L’enregistrer dans un cours ?","ركّزت {n} د. هل تريد تسجيلها في دورة؟"],"timer.log.btn":["Enregistrer {n} min","سجِّل {n} د"],"timer.hint":["Le minuteur reste exact même si l’onglet est en veille, car il compte à partir d’un horodatage de fin fixe.","يبقى المؤقّت دقيقًا حتى لو نام التبويب، لأنه يعدّ انطلاقًا من وقت انتهاء ثابت."],"settings.title":["Réglages","الإعدادات"],"settings.sub":["Disponibilités, minuteur et vos données.","الأوقات المتاحة والمؤقّت وبياناتك."],"settings.avail":["Disponibilité hebdomadaire (minutes par jour)","الوقت المتاح أسبوعيًا (دقائق في اليوم)"],"settings.avail.hint":["0 signifie que le jour est libre. Soyez réaliste : c’est le plafond de votre planning.","0 يعني أن اليوم بلا دراسة. كن واقعيًا: هذا هو سقف خطتك."],"settings.block":["Taille des blocs","حجم الفترة"],"settings.timer":["Minuteur par défaut","إعدادات المؤقّت الافتراضية"],"settings.dates":["Vacances / dates exclues","العطل / التواريخ المستثناة"],"settings.dates.hint":["Ces jours sont ignorés par le planificateur.","يتجاهل المخطِّط هذه الأيام."],"settings.dates.add":["Ajouter une date","إضافة تاريخ"],"settings.dates.empty":["Aucune date exclue.","لا توجد تواريخ مستثناة."],"settings.contact":["E-mail de contact (affiché sur la page d’accueil)","البريد للتواصل (يظهر في صفحة الترحيب)"],"settings.contact.ph":["vous@exemple.com","you@example.com"],"settings.lang":["Langue","اللغة"],"settings.data":["Données","البيانات"],"settings.data.notice":["Stockage sur l’appareil uniquement. Ce n’est PAS une sauvegarde dans le cloud. Effacer les données du navigateur supprime tout. Exportez le JSON régulièrement.","التخزين على الجهاز فقط. هذه ليست نسخة احتياطية سحابية. مسح بيانات المتصفح يحذف كل شيء. صدِّر ملف JSON بانتظام."],"settings.export.json":["Exporter une sauvegarde JSON","تصدير نسخة احتياطية JSON"],"settings.export.csv":["Exporter les séances en CSV","تصدير الحصص بصيغة CSV"],"settings.export.ics":["Exporter le planning (.ics)","تصدير الخطة (.ics)"],"settings.import":["Importer une sauvegarde JSON","استيراد نسخة احتياطية JSON"],"settings.print":["Imprimer le planning de la semaine","طباعة خطة الأسبوع"],"settings.clear":["Effacer toutes les données","مسح كل البيانات"],"settings.clearSample":["Supprimer les données d’exemple","إزالة البيانات التجريبية"],"settings.clearSample.hint":["Supprime uniquement les cours et séances d’exemple. Vos propres données restent.","تُزيل الدورات والحصص التجريبية فقط. تبقى بياناتك الخاصة."],"settings.clear.title":["Tout supprimer ?","حذف كل شيء؟"],"settings.clear.body":["Tous les cours, séances et réglages de cet appareil seront effacés. Exportez d’abord une sauvegarde JSON si vous pensez en avoir besoin.","سيتم مسح كل الدورات والحصص والإعدادات على هذا الجهاز. صدِّر نسخة JSON أولًا إن كنت قد تحتاجها."],"settings.storage.ok":["Stockage : localStorage (persistant sur ce navigateur).","التخزين: localStorage (دائم على هذا المتصفح)."],"settings.storage.memory":["Stockage : mémoire uniquement (mode privé ou bloqué). Exportez avant de fermer.","التخزين: الذاكرة فقط (وضع خاص أو محظور). صدِّر قبل الإغلاق."],"settings.import.title":["Remplacer les données actuelles ?","استبدال البيانات الحالية؟"],"settings.import.body":["L’import remplace tout ce qui se trouve actuellement sur cet appareil. Conseil : exportez d’abord votre JSON actuel.","الاستيراد يستبدل كل ما هو موجود الآن على هذا الجهاز. نصيحة: صدِّر ملف JSON الحالي أولًا."],"settings.save":["Enregistrer les réglages","حفظ الإعدادات"]},"lit":{"Self-paced learning planner":["Planificateur d’apprentissage à votre rythme","مخطِّط للتعلّم الذاتي"],"Your learning,":["Votre apprentissage,","تعلّمك،"],"on a timeline":["sur un calendrier","على جدول زمني"],"that":["qui",""],"works.":["fonctionne.","يناسبك."],"CoursePace shapes your online courses around the week you actually have — and reshapes itself when the week changes. No accounts. No cloud. No hype.":["CoursePace organise vos cours en ligne autour de la semaine que vous avez vraiment, et se réorganise quand elle change. Sans compte. Sans cloud. Sans esbroufe.","يُنظِّم CoursePace دوراتك عبر الإنترنت حسب الأسبوع الذي تملكه فعلًا، ويُعيد تنظيم نفسه عندما يتغيّر. بلا حسابات. بلا سحابة. بلا مبالغات."],"Start planning":["Commencer à planifier","ابدأ التخطيط"],"Try with sample data":["Essayer avec des données d’exemple","جرّب ببيانات تجريبية"],"Available time becomes a schedule. Progress becomes a finish line.":["Le temps disponible devient un planning. La progression devient une ligne d’arrivée.","يتحوّل الوقت المتاح إلى جدول، ويتحوّل التقدّم إلى خطّ نهاية."],"per week":["par semaine","في الأسبوع"],"to finish":["pour finir","للإنجاز"],"local":["local","محلي"],"The product":["Le produit","المنتج"],"A planner you can actually keep.":["Un planificateur que vous garderez vraiment.","مخطِّط ستحافظ عليه فعلًا."],"2 sessions · 75 min":["2 séances · 75 min","حصتان · 75 د"],"Focus 25:00":["Focus 25:00","تركيز 25:00"],"remaining":["restantes","متبقية"],"5 sessions":["5 séances","5 حصص"],"this week":["cette semaine","هذا الأسبوع"],"est. finish":["fin estimée","النهاية المقدَّرة"],"Dec 27":["27 déc.","27 ديسمبر"],"The problem":["Le problème","المشكلة"],"Most planners assume your week is fixed. It isn't.":["La plupart des planificateurs supposent que votre semaine est fixe. Ce n’est pas le cas.","معظم المخطِّطات تفترض أن أسبوعك ثابت. وهذا غير صحيح."],"Balancing several online courses is hard enough before a missed day breaks your plan.":["Jongler avec plusieurs cours en ligne est déjà difficile, sans qu’une journée manquée ne fasse voler votre plan en éclats.","الموازنة بين عدة دورات عبر الإنترنت صعبة أصلًا، قبل أن يُفسد يومٌ فائت خطتك."],"Multiple courses compete for the same limited time.":["Plusieurs cours se disputent le même temps limité.","عدة دورات تتنافس على الوقت المحدود نفسه."],"Deadlines, availability and priorities change week to week.":["Les échéances, les disponibilités et les priorités changent d’une semaine à l’autre.","تتغيّر المواعيد النهائية والأوقات المتاحة والأولويات من أسبوع لآخر."],"When you miss a day, most plans become useless.":["Quand vous manquez un jour, la plupart des plannings deviennent inutiles.","عندما يفوتك يوم، تصبح معظم الخطط بلا فائدة."],"Core features":["Fonctionnalités clés","الميزات الأساسية"],"Four things a real learning planner needs.":["Quatre choses dont un vrai planificateur d’apprentissage a besoin.","أربعة أمور يحتاجها أي مخطِّط تعلّم حقيقي."],"Track":["Suivi","المتابعة"],"Recover":["Rattrapage","التعويض"],"A multi-course scheduler that respects deadlines, priority, day caps and your real availability.":["Un planificateur multi-cours qui respecte les échéances, la priorité, les plafonds quotidiens et votre disponibilité réelle.","مخطِّط متعدد الدورات يحترم المواعيد النهائية والأولوية وسقف كل يوم ووقتك المتاح فعلًا."],"Real progress accounting for playback speed, effort multipliers and extra practice time.":["Une vraie mesure de la progression, qui tient compte de la vitesse de lecture, des facteurs d’effort et du temps de pratique supplémentaire.","تقدّم حقيقي يحسب سرعة التشغيل ومعاملات الجهد ووقت التطبيق الإضافي."],"Replan remaining work when life happens — without losing what you already completed.":["Replanifiez le travail restant quand la vie s’en mêle, sans perdre ce que vous avez déjà terminé.","أعِد تخطيط ما تبقّى عندما تحدث ظروف الحياة، دون أن تخسر ما أنجزته."],"A timer that logs completed minutes straight to the course you are studying.":["Un minuteur qui enregistre les minutes accomplies directement dans le cours que vous étudiez.","مؤقّت يسجّل الدقائق المنجزة مباشرةً في الدورة التي تدرسها."],"Method":["Méthode","المنهج"],"Three steps. No setup that does not matter.":["Trois étapes. Aucune configuration inutile.","ثلاث خطوات. بلا إعدادات لا تهمّ."],"Add your courses":["Ajoutez vos cours","أضِف دوراتك"],"Paste a total duration or a list of lesson times. Set speed, effort and any deadline.":["Collez une durée totale ou une liste de durées de leçons. Réglez la vitesse, l’effort et une éventuelle échéance.","الصق مدة إجمالية أو قائمة بمدد الدروس. حدِّد السرعة والجهد وأي موعد نهائي."],"Set your availability":["Définissez vos disponibilités","حدِّد وقتك المتاح"],"Pick how many minutes you have per weekday and exclude the days you cannot study.":["Choisissez combien de minutes vous avez chaque jour et excluez les jours où vous ne pouvez pas étudier.","اختر كم دقيقة لديك في كل يوم، واستثنِ الأيام التي لا تستطيع الدراسة فيها."],"Follow your plan":["Suivez votre planning","اتّبع خطتك"],"Study the blocks. Mark sessions complete. Replan when the week changes.":["Étudiez les blocs. Marquez les séances comme terminées. Replanifiez quand la semaine change.","ادرس الفترات. علِّم الحصص كمكتملة. وأعِد التخطيط عندما يتغيّر الأسبوع."],"The learning plan":["Le plan d’apprentissage","خطة التعلّم"],"Watch available time become a week.":["Regardez le temps disponible devenir une semaine.","شاهد الوقت المتاح يتحوّل إلى أسبوع."],"Blocks arrange themselves into your days. The active session is highlighted. Progress moves the line.":["Les blocs s’organisent d’eux-mêmes dans vos journées. La séance en cours est mise en évidence. La progression fait avancer la ligne.","تنتظم الفترات تلقائيًا في أيامك. تُبرَز الحصة الحالية. والتقدّم يحرّك الخط."],"Sample week":["Semaine d’exemple","أسبوع تجريبي"],"FAQ":["FAQ","الأسئلة الشائعة"],"Straight answers.":["Des réponses claires.","إجابات مباشرة."],"Is my data uploaded anywhere?":["Mes données sont-elles envoyées quelque part ?","هل تُرفع بياناتي إلى أي مكان؟"],"No. Everything lives in your browser on this device. No accounts, no servers, no tracking.":["Non. Tout reste dans votre navigateur, sur cet appareil. Pas de compte, pas de serveur, pas de suivi.","لا. كل شيء يبقى في متصفحك على هذا الجهاز. بلا حسابات ولا خوادم ولا تتبّع."],"How does the scheduler decide what to study first?":["Comment le planificateur choisit-il quoi étudier en premier ?","كيف يقرّر المخطِّط ما تدرسه أولًا؟"],"It weighs priority and deadline urgency, then fills each day up to your available minutes with 25–60 minute blocks.":["Il pèse la priorité et l’urgence des échéances, puis remplit chaque jour jusqu’à vos minutes disponibles avec des blocs de 25 à 60 minutes.","يوازن بين الأولوية وإلحاح المواعيد النهائية، ثم يملأ كل يوم حتى حدّ دقائقك المتاحة بفترات من 25 إلى 60 دقيقة."],"What do the effort multipliers mean?":["Que signifient les facteurs d’effort ?","ماذا تعني معاملات الجهد؟"],"They add room for pauses, rewinds and note-taking on top of pure watch time. 1.0x is watching only.":["Ils ajoutent de la marge pour les pauses, les retours en arrière et la prise de notes en plus du simple temps de visionnage. 1,0x correspond au visionnage seul.","تضيف وقتًا للتوقف والإعادة وتدوين الملاحظات فوق وقت المشاهدة الصافي. 1.0x تعني المشاهدة فقط."],"Can I use it without internet?":["Puis-je l’utiliser sans internet ?","هل يمكنني استخدامه بلا إنترنت؟"],"Yes. Once loaded it runs fully offline in the tab. Your data stays local.":["Oui. Une fois chargé, il fonctionne entièrement hors ligne dans l’onglet. Vos données restent locales.","نعم. بعد تحميله يعمل بالكامل دون إنترنت داخل التبويب. وتبقى بياناتك محلية."],"What if I miss a day?":["Et si je manque un jour ?","ماذا لو فاتني يوم؟"],"Past sessions become missed automatically. Replan and the schedule rebuilds around what is left.":["Les séances passées sont automatiquement marquées comme manquées. Replanifiez et le planning se reconstruit autour de ce qui reste.","تُوسَم الحصص الماضية تلقائيًا بأنها فائتة. أعِد التخطيط فتُبنى الخطة من جديد حول ما تبقّى."],"What happens if I clear my browser data?":["Que se passe-t-il si j’efface les données de mon navigateur ?","ماذا يحدث إذا مسحتُ بيانات المتصفح؟"],"Local data is removed. Export a JSON backup from Settings first if you want to keep it.":["Les données locales sont supprimées. Exportez d’abord une sauvegarde JSON depuis les Réglages si vous voulez les conserver.","تُحذف البيانات المحلية. صدِّر نسخة احتياطية JSON من الإعدادات أولًا إن أردت الاحتفاظ بها."],"Build my first learning plan.":["Créer mon premier plan d’apprentissage.","ابنِ خطة تعلّمك الأولى."],"No account. No cloud. Just a realistic plan that respects your week.":["Sans compte. Sans cloud. Juste un plan réaliste qui respecte votre semaine.","بلا حساب. بلا سحابة. فقط خطة واقعية تحترم أسبوعك."],"Free, local, yours.":["Gratuit, local, à vous.","مجاني، محلي، لك."],"How it works":["Comment ça marche","كيف يعمل"],"Contact coming soon.":["Contact bientôt disponible.","وسيلة التواصل قريبًا."],"© CoursePace. No accounts. No cloud. No tracking.":["© CoursePace. Sans compte. Sans cloud. Sans suivi.","© CoursePace. بلا حسابات. بلا سحابة. بلا تتبّع."],"Build my plan":["Créer mon plan","ابنِ خطتي"],"Open dashboard":["Ouvrir le tableau de bord","افتح لوحة التحكم"],"Features":["Fonctionnalités","الميزات"],"Home":["Accueil","الرئيسية"],"Device-only. Not a cloud backup.":["Sur l’appareil uniquement. Pas une sauvegarde cloud.","على الجهاز فقط. ليست نسخة سحابية."],"Sections":["Sections","الأقسام"],"App":["Application","التطبيق"],"Product":["Produit","المنتج"],"Learn":["Apprendre","تعلّم"],"App navigation":["Navigation de l’application","التنقل في التطبيق"],"Export JSON":["Exporter en JSON","تصدير JSON"],"sample":["exemple","تجريبي"],"Course not found":["Cours introuvable","الدورة غير موجودة"],"Something went wrong":["Une erreur s’est produite","حدث خطأ ما"],"Go home":["Retour à l’accueil","الصفحة الرئيسية"],"(optional)":["(facultatif)","(اختياري)"],"H:MM format (e.g. 1:30)":["Format H:MM (ex. 1:30)","صيغة H:MM (مثل 1:30)"],"What are you learning?":["Qu’apprenez-vous ?","ماذا تتعلّم؟"],"Just a title to start. You can add more details later.":["Un simple titre pour commencer. Vous pourrez ajouter des détails plus tard.","يكفي عنوان للبداية. يمكنك إضافة التفاصيل لاحقًا."],"Enter a course title to continue":["Saisissez un titre de cours pour continuer","اكتب عنوان الدورة للمتابعة"],"Enter remaining time or paste lessons":["Saisissez le temps restant ou collez les leçons","أدخل الوقت المتبقي أو الصق الدروس"],"Enter remaining time or a lesson list":["Saisissez le temps restant ou une liste de leçons","أدخل الوقت المتبقي أو قائمة دروس"],"Enter remaining time or a lesson list to continue":["Saisissez le temps restant ou une liste de leçons pour continuer","أدخل الوقت المتبقي أو قائمة دروس للمتابعة"],"Continue":["Continuer","متابعة"],"How much time is left?":["Combien de temps reste-t-il ?","كم بقي من الوقت؟"],"A rough estimate is fine. You can refine it later.":["Une estimation approximative suffit. Vous pourrez l’affiner plus tard.","يكفي تقدير تقريبي. يمكنك تحسينه لاحقًا."],"Under 5 hours":["Moins de 5 heures","أقل من 5 ساعات"],"5 to 10 hours":["5 à 10 heures","من 5 إلى 10 ساعات"],"10 to 20 hours":["10 à 20 heures","من 10 إلى 20 ساعة"],"More than 20 hours":["Plus de 20 heures","أكثر من 20 ساعة"],"Or enter exact time":["Ou saisissez la durée exacte","أو أدخل الوقت بدقة"],"hours":["heures","ساعات"],"minutes":["minutes","دقائق"],"Already completed some?":["Déjà un peu avancé ?","أنجزتَ جزءًا منها؟"],"We will add this to what is left to get the total.":["Nous l’ajouterons à ce qui reste pour obtenir le total.","سنضيف هذا إلى المتبقي لنحصل على الإجمالي."],"Paste your lesson durations":["Collez les durées de vos leçons","الصق مدد دروسك"],"One duration per line. Use M:SS or H:MM:SS.":["Une durée par ligne. Utilisez M:SS ou H:MM:SS.","مدة واحدة في كل سطر. استخدم M:SS أو H:MM:SS."],"Lessons":["Leçons","الدروس"],"Blank lines are ignored.":["Les lignes vides sont ignorées.","تُتجاهل الأسطر الفارغة."],"When can you study?":["Quand pouvez-vous étudier ?","متى يمكنك الدراسة؟"],"These are starting points — you can always refine them later in Settings.":["Ce sont des points de départ : vous pourrez toujours les affiner plus tard dans les Réglages.","هذه نقاط انطلاق، ويمكنك تعديلها لاحقًا من الإعدادات."],"Minutes per day":["Minutes par jour","دقائق في اليوم"],"Which days?":["Quels jours ?","أي الأيام؟"],"Every day":["Tous les jours","كل يوم"],"Weekdays":["En semaine","أيام الأسبوع"],"Choose my days":["Choisir mes jours","اختيار أيامي"],"More options (speed, effort, deadline, priority)":["Plus d’options (vitesse, effort, échéance, priorité)","خيارات إضافية (السرعة، الجهد، الموعد، الأولوية)"],"How hard is this course for you?":["Quelle difficulté ce cours représente-t-il pour vous ?","ما مدى صعوبة هذه الدورة عليك؟"],"Just watch (1.0x)":["Regarder seulement (1,0x)","مشاهدة فقط (1.0x)"],"Watch and take notes (1.25x)":["Regarder et prendre des notes (1,25x)","مشاهدة وتدوين ملاحظات (1.25x)"],"Watch, take notes, and practice (1.5x)":["Regarder, prendre des notes et pratiquer (1,5x)","مشاهدة وتدوين وتطبيق (1.5x)"],"Deep study — slow and thorough (2.0x)":["Étude approfondie : lente et minutieuse (2,0x)","دراسة معمّقة: بطيئة ودقيقة (2.0x)"],"Extra practice time (minutes)":["Temps de pratique supplémentaire (minutes)","وقت تطبيق إضافي (بالدقائق)"],"Target finish date (optional)":["Date de fin visée (facultatif)","تاريخ الإنهاء المستهدف (اختياري)"],"Create plan":["Créer le planning","إنشاء الخطة"],"Title is required.":["Le titre est obligatoire.","العنوان مطلوب."],"Please enter a duration.":["Veuillez saisir une durée.","يرجى إدخال مدة."],"Lesson list has errors.":["La liste de leçons contient des erreurs.","قائمة الدروس فيها أخطاء."],"Add at least one lesson.":["Ajoutez au moins une leçon.","أضف درسًا واحدًا على الأقل."],"Plan saved. No sessions were scheduled — every weekday is set to 0 or excluded.":["Planning enregistré. Aucune séance programmée : chaque jour est à 0 ou exclu.","تم حفظ الخطة. لم تُجدوَل أي حصة: كل الأيام مضبوطة على 0 أو مستثناة."],"Plan saved. No sessions could be scheduled.":["Planning enregistré. Aucune séance n’a pu être programmée.","تم حفظ الخطة. تعذّرت جدولة أي حصة."],"No sessions could be scheduled. Check your availability in Settings.":["Aucune séance n’a pu être programmée. Vérifiez vos disponibilités dans les Réglages.","تعذّرت جدولة أي حصة. تحقّق من الأوقات المتاحة في الإعدادات."],"Course saved, but no sessions could be scheduled. Check your availability in Settings.":["Cours enregistré, mais aucune séance n’a pu être programmée. Vérifiez vos disponibilités dans les Réglages.","تم حفظ الدورة، لكن تعذّرت جدولة أي حصة. تحقّق من الأوقات المتاحة في الإعدادات."],"A new version is ready. Reload to update.":["Une nouvelle version est prête. Rechargez pour mettre à jour.","يتوفر إصدار جديد. أعِد التحميل للتحديث."],"Sample data already loaded":["Données d’exemple déjà chargées","البيانات التجريبية محمَّلة بالفعل"],"Sample courses are already in your list. Remove them first from Settings, or cancel and keep working.":["Les cours d’exemple sont déjà dans votre liste. Supprimez-les d’abord dans les Réglages, ou annulez et continuez à travailler.","الدورات التجريبية موجودة بالفعل في قائمتك. أزِلها أولًا من الإعدادات، أو ألغِ وتابع عملك."],"OK":["OK","حسنًا"],"Load sample data?":["Charger les données d’exemple ?","تحميل بيانات تجريبية؟"],"This adds 3 example courses alongside your own. You can remove them later from Settings.":["Cela ajoute 3 cours d’exemple à côté des vôtres. Vous pourrez les supprimer plus tard dans les Réglages.","سيضيف هذا 3 دورات تجريبية إلى جانب دوراتك. يمكنك إزالتها لاحقًا من الإعدادات."],"Load samples":["Charger les exemples","تحميل الأمثلة"],"Remove sample data?":["Supprimer les données d’exemple ?","إزالة البيانات التجريبية؟"],"Sample courses and their sessions will be removed. Your own data stays.":["Les cours d’exemple et leurs séances seront supprimés. Vos propres données restent.","ستُزال الدورات التجريبية وحصصها. تبقى بياناتك الخاصة."],"Remove samples":["Supprimer les exemples","إزالة الأمثلة"],"Missed a few sessions? It happens.":["Quelques séances manquées ? Ça arrive.","فاتتك بعض الحصص؟ هذا يحدث."],"Catch up":["Rattraper","تعويض"],"Let’s get you back on track":["Remettons-vous sur la bonne voie","لنُعِدك إلى المسار"],"Some deadlines are now harder to reach. Here are two ways to adjust. Nothing changes until you tap Apply.":["Certaines échéances sont maintenant plus difficiles à tenir. Voici deux façons d’ajuster. Rien ne change tant que vous n’appuyez pas sur Appliquer.","أصبح الوصول إلى بعض المواعيد النهائية أصعب. إليك طريقتان للتعديل. لن يتغيّر شيء حتى تضغط «تطبيق»."],"Keep my daily time":["Garder mon temps quotidien","إبقاء وقتي اليومي"],"Same minutes per day. Some courses will finish after their target date.":["Mêmes minutes par jour. Certains cours se termineront après leur date cible.","الدقائق نفسها كل يوم. ستنتهي بعض الدورات بعد موعدها المستهدف."],"Same minutes per day. Your deadlines stay reachable.":["Mêmes minutes par jour. Vos échéances restent atteignables.","الدقائق نفسها كل يوم. تبقى مواعيدك قابلة للتحقيق."],"Keep my deadlines":["Garder mes échéances","الحفاظ على مواعيدي"],"Not reachable: even +60 min a day cannot meet every deadline. Consider moving a target date.":["Inatteignable : même +60 min par jour ne permettent pas de tenir toutes les échéances. Pensez à repousser une date cible.","غير ممكن: حتى +60 د يوميًا لا تكفي لتحقيق كل المواعيد. فكّر في تأجيل أحد التواريخ المستهدفة."],"Apply this plan":["Appliquer ce planning","تطبيق هذه الخطة"],"Not now":["Pas maintenant","ليس الآن"],"Beyond 90 days":["Au-delà de 90 jours","بعد أكثر من 90 يومًا"],"On time":["Dans les temps","في الموعد"],"Target passed":["Date cible dépassée","فات الموعد المستهدف"],"Nothing to catch up on":["Rien à rattraper","لا شيء لتعويضه"],"You have no active course with remaining work.":["Vous n’avez aucun cours actif avec du travail restant.","ليس لديك دورة نشطة فيها عمل متبقٍّ."],"No study time set":["Aucun temps d’étude défini","لم يُحدَّد وقت للدراسة"],"Every day is set to 0 minutes. Add some time in Settings, then come back.":["Chaque jour est réglé sur 0 minute. Ajoutez du temps dans les Réglages, puis revenez.","كل الأيام مضبوطة على 0 دقيقة. أضف بعض الوقت من الإعدادات ثم عُد."],"You are on track":["Vous êtes dans les temps","أنت على المسار الصحيح"],"Nothing was missed since your last plan and your deadlines are still reachable. No change needed.":["Rien n’a été manqué depuis votre dernier planning et vos échéances sont toujours atteignables. Aucun changement nécessaire.","لم يفتك شيء منذ خطتك الأخيرة، ومواعيدك ما زالت ممكنة. لا حاجة لأي تغيير."],"Import a lesson list":["Importer une liste de leçons","استيراد قائمة دروس"],"Paste lesson titles with their durations, for example copied from a playlist page. You will check everything before anything is saved.":["Collez des titres de leçons avec leurs durées, par exemple copiés depuis une page de playlist. Vous vérifierez tout avant qu’il ne soit enregistré.","الصق عناوين الدروس مع مددها، مثلًا منسوخة من صفحة قائمة تشغيل. ستراجع كل شيء قبل أن يُحفظ أي شيء."],"Review lessons":["Vérifier les leçons","مراجعة الدروس"],"Check your lessons":["Vérifiez vos leçons","راجع دروسك"],"Already watched (first lessons)":["Déjà vues (premières leçons)","ما شاهدته (أول الدروس)"],"Target date (optional)":["Date cible (facultatif)","التاريخ المستهدف (اختياري)"],"Creating the course rebuilds your upcoming plan.":["Créer le cours reconstruit votre planning à venir.","إنشاء الدورة يعيد بناء خطتك القادمة."],"Create course":["Créer le cours","إنشاء الدورة"],"Add a course title.":["Ajoutez un titre de cours.","أضف عنوانًا للدورة."],"No durations found. Each lesson needs a length such as 12:30.":["Aucune durée trouvée. Chaque leçon doit avoir une durée, par exemple 12:30.","لم تُوجد أي مدة. يحتاج كل درس إلى مدة مثل 12:30."],"Fix the lengths marked in red (M:SS or H:MM:SS).":["Corrigez les durées marquées en rouge (M:SS ou H:MM:SS).","صحّح المدد المعلَّمة بالأحمر (M:SS أو H:MM:SS)."],"There are no lessons left.":["Il ne reste aucune leçon.","لم يبقَ أي درس."],"Introduction 12:30 Variables 35:00 Loops 1:15:00":["Introduction 12:30\nVariables 35:00\nBoucles 1:15:00","مقدمة 12:30\nالمتغيرات 35:00\nالحلقات 1:15:00"]}};
+const STR_EN=Object.assign({},STR);
+const I18N={lang:"en",list:[["en","English"],["fr","Français"],["ar","العربية"]]};
+I18N.locale=function(){ return this.lang==="ar"?"ar-u-nu-latn":this.lang; };
+function fmtMin(min){
+  const t=Math.max(0,Math.round(Number(min)||0)), h=Math.floor(t/60), m=t%60;
+  const u=I18N.lang==="fr"?[" h"," min"]:I18N.lang==="ar"?[" س"," د"]:["h","m"];
+  return h>0?h+u[0]+" "+pad2(m)+u[1]:m+u[1];
+}
+function fmtDate(d,o){
+  try{ return new Intl.DateTimeFormat(I18N.locale(),o||{month:"short",day:"numeric"}).format(S.fromDateStr(d)); }catch(e){ return d; }
+}
+const I18N_NOUN={
+  session:{fr:["séance","séances"],ar:["حصة واحدة","حصتان","حصص","حصة"]},
+  lesson:{fr:["leçon","leçons"],ar:["درس واحد","درسان","دروس","درسًا"]},
+  day:{fr:["jour","jours"],ar:["يوم واحد","يومان","أيام","يومًا"]}
+};
+function i18nCount(lang,n,noun){
+  n=Number(n); const w=I18N_NOUN[noun][lang];
+  if(lang==="fr") return n+" "+(n<2?w[0]:w[1]);
+  return n===1?w[0]:n===2?w[1]:(n>=3&&n<=10)?n+" "+w[2]:n+" "+w[3];
+}
+function i18nImpSummary(t,L){
+  const m=t.match(/^(\d+) lessons? · (.+?)\.(?: (.*))?$/); if(!m) return null;
+  let rest=m[3]||"", ign=0, stamps=false;
+  const g=rest.match(/(?:^| )(\d+) other line\(s\) were ignored\.$/);
+  if(g){ ign=+g[1]; rest=rest.slice(0,g.index).trim(); }
+  const s=" These look like chapter start times, so lengths were calculated. Fill in the last one.";
+  if((" "+rest).endsWith(s)){ stamps=true; rest=(" "+rest).slice(0,-s.length).trim(); }
+  const f=rest.match(/^Estimated finish: (.+)\.$/), nofit=rest==="It does not fit in the next 90 days.";
+  const c=i18nCount(L,m[1],"lesson"), tm=m[2];
+  if(L==="fr") return c+" · "+tm+"."+(f?" Fin estimée : "+f[1]+".":nofit?" Cela ne tient pas dans les 90 prochains jours.":"")+(stamps?" Ces valeurs ressemblent à des heures de début de chapitres : les durées ont été calculées. Renseignez la dernière.":"")+(ign?" "+ign+" autre(s) ligne(s) ignorée(s).":"");
+  return c+" · "+tm+"."+(f?" النهاية المقدَّرة: "+f[1]+".":nofit?" لا تتّسع في الأيام التسعين القادمة.":"")+(stamps?" تبدو هذه أوقات بداية فصول، لذا حُسبت المدد. أكمِل مدة الدرس الأخير.":"")+(ign?" تم تجاهل "+ign+" من الأسطر الأخرى.":"");
+}
+const I18N_PAT=[
+ [/^(\d+) min · (\d+)% done$/,(m,L)=>L==="fr"?m[1]+" min · "+m[2]+" % fait":m[1]+" د · "+m[2]+"% منجز"],
+ [/^Next: (.+) · (\d+) min · (.+)$/,(m,L)=>L==="fr"?"Prochaine : "+m[1]+" · "+m[2]+" min · "+m[3]:"التالية: "+m[1]+" · "+m[2]+" د · "+m[3]],
+ [/^(\d+) sessions? · (.+) since your last plan\. Your progress is safe\.$/,(m,L)=>L==="fr"?i18nCount(L,m[1],"session")+" · "+m[2]+" depuis votre dernier planning. Votre progression est en sécurité.":i18nCount(L,m[1],"session")+" · "+m[2]+" منذ خطتك الأخيرة. تقدّمك في أمان."],
+ [/^You missed (\d+) sessions? \((.+)\)\. That happens to everyone, and nothing you completed is lost\. Nothing changes until you tap Apply\.$/,(m,L)=>L==="fr"?"Vous avez manqué "+i18nCount(L,m[1],"session")+" ("+m[2]+"). Ça arrive à tout le monde, et rien de ce que vous avez terminé n’est perdu. Rien ne change tant que vous n’appuyez pas sur Appliquer.":"فاتتك "+i18nCount(L,m[1],"session")+" ("+m[2]+"). هذا يحدث للجميع، ولم يضِع شيء مما أنجزته. لن يتغيّر شيء حتى تضغط «تطبيق»."],
+ [/^Next 7 days: (\d+) study days? · (.+?)\.(?: This raises your daily time by (\d+) min\. You can change it back in Settings\.)? Sessions you moved by hand will be planned again\.$/,(m,L)=>L==="fr"?"7 prochains jours : "+i18nCount(L,m[1],"day")+" d’étude · "+m[2]+"."+(m[3]?" Cela augmente votre temps quotidien de "+m[3]+" min. Vous pourrez le rétablir dans les Réglages.":"")+" Les séances que vous avez déplacées à la main seront replanifiées.":"الأيام السبعة القادمة: "+i18nCount(L,m[1],"day")+" دراسة · "+m[2]+"."+(m[3]?" يرفع هذا وقتك اليومي بمقدار "+m[3]+" د. يمكنك إعادته من الإعدادات.":"")+" ستُعاد جدولة الحصص التي نقلتها يدويًا."],
+ [/^\+(\d+) min on each study day \(for example (\d+) → (\d+) min\)\. Rest days stay free\.$/,(m,L)=>L==="fr"?"+"+m[1]+" min chaque jour d’étude (par exemple "+m[2]+" → "+m[3]+" min). Les jours de repos restent libres.":"+"+m[1]+" د في كل يوم دراسة (مثلًا "+m[2]+" ← "+m[3]+" د). تبقى أيام الراحة حرة."],
+ [/^Finish (.+?)(?: · Target (.+))?$/,(m,L)=>L==="fr"?"Fin le "+m[1]+(m[2]?" · Objectif "+m[2]:""):"تنتهي في "+m[1]+(m[2]?" · الموعد "+m[2]:"")],
+ [/^Not scheduled in 90 days(?: · Target (.+))?$/,(m,L)=>L==="fr"?"Non planifié dans les 90 jours"+(m[1]?" · Objectif "+m[1]:""):"غير مُجدوَل خلال 90 يومًا"+(m[1]?" · الموعد "+m[1]:"")],
+ [/^(\d+) days? late$/,(m,L)=>L==="fr"?m[1]+" jour"+(+m[1]>1?"s":"")+" de retard":"متأخرة "+i18nCount(L,m[1],"day")],
+ [/^\d+ lessons? · .+$/,(m,L)=>i18nImpSummary(m[0],L)],
+ [/^Plan saved\. (\d+) session\(s\) today\.$/,(m,L)=>L==="fr"?"Planning enregistré. "+i18nCount(L,m[1],"session")+" aujourd’hui.":"تم حفظ الخطة. "+i18nCount(L,m[1],"session")+" اليوم."],
+ [/^Plan saved\. (\d+) session\(s\) scheduled, first on (.+)\.$/,(m,L)=>L==="fr"?"Planning enregistré. "+i18nCount(L,m[1],"session")+" programmée(s), la première le "+m[2]+".":"تم حفظ الخطة. جُدوِلت "+i18nCount(L,m[1],"session")+"، وأولاها في "+m[2]+"."],
+ [/^Plan updated(?:: \+(\d+) min on each study day)?\. Your completed progress is untouched\.$/,(m,L)=>L==="fr"?"Planning mis à jour"+(m[1]?" : +"+m[1]+" min chaque jour d’étude":"")+". Votre progression terminée est intacte.":"تم تحديث الخطة"+(m[1]?": +"+m[1]+" د في كل يوم دراسة":"")+". تقدّمك المنجز لم يتأثر."],
+ [/^Course imported with (\d+) lessons?\.$/,(m,L)=>L==="fr"?"Cours importé avec "+i18nCount(L,m[1],"lesson")+".":"تم استيراد الدورة مع "+i18nCount(L,m[1],"lesson")+"."],
+ [/^Already watched must be between 0 and (\d+)\.$/,(m,L)=>L==="fr"?"Le nombre de leçons déjà vues doit être compris entre 0 et "+m[1]+".":"يجب أن يكون عدد ما شاهدته بين 0 و"+m[1]+"."],
+ [/^Step (\d) of 3$/,(m,L)=>L==="fr"?"Étape "+m[1]+" sur 3":"الخطوة "+m[1]+" من 3"],
+ [/^Lesson (\d+) title$/,(m,L)=>L==="fr"?"Titre de la leçon "+m[1]:"عنوان الدرس "+m[1]],
+ [/^Lesson (\d+) length$/,(m,L)=>L==="fr"?"Durée de la leçon "+m[1]:"مدة الدرس "+m[1]],
+ [/^Remove lesson (\d+)$/,(m,L)=>L==="fr"?"Supprimer la leçon "+m[1]:"حذف الدرس "+m[1]],
+ [/^(\d+) of (\d+) lessons$/,(m,L)=>L==="fr"?m[1]+" leçon(s) sur "+m[2]:m[1]+" من "+m[2]+" دروس"],
+ [/^(\d+)m$/,(m,L)=>L==="ar"?m[1]+"د":null],
+ [/^(\d+(?:\.\d+)?)h$/,(m,L)=>L==="fr"?m[1].replace(".",",")+" h":m[1]+" س"],
+ [/^(\d+)d$/,(m,L)=>L==="fr"?m[1]+" j":m[1]+" ي"]
+];
+const I18N_MAPS={};
+function i18nNorm(s){ return String(s).replace(/\s+/g," ").trim(); }
+function i18nMap(L){
+  if(I18N_MAPS[L]) return I18N_MAPS[L];
+  const idx=L==="fr"?0:1, m=Object.create(null);
+  for(const k in STR_EN){ const en=STR_EN[k]; if(en.indexOf("{")<0&&I18N_DATA.k[k]) m[i18nNorm(en)]=I18N_DATA.k[k][idx]; }
+  for(const en in I18N_DATA.lit) m[i18nNorm(en)]=I18N_DATA.lit[en][idx];
+  return I18N_MAPS[L]=m;
+}
+function i18nTr(raw,L){
+  if(!/[A-Za-z]/.test(raw)) return null;
+  const s=i18nNorm(raw), map=i18nMap(L);
+  if(s in map) return map[s];
+  for(let i=0;i<I18N_PAT.length;i++){ const m=s.match(I18N_PAT[i][0]); if(m){ const r=I18N_PAT[i][1](m,L); if(r!=null) return r; } }
+  return null;
+}
+const I18N_ORIG=new WeakMap(), I18N_AT=new WeakMap();
+const I18N_SKIP=".course-name,.session-title,.cu-row-title,.wrap-title,.pv-c-name,bdi,textarea,script,style,noscript,#tm-course option,#tm-pending-course option";
+function i18nNode(n){
+  const p=n.parentElement; if(!p||p.closest(I18N_SKIP)) return;
+  const orig=I18N_ORIG.has(n)?I18N_ORIG.get(n):n.nodeValue;
+  let out=orig;
+  if(I18N.lang!=="en"){
+    const tr=i18nTr(orig,I18N.lang);
+    if(tr!==null) out=orig.match(/^\s*/)[0]+tr+orig.match(/\s*$/)[0];
+  }
+  if(out!==n.nodeValue){ if(!I18N_ORIG.has(n)) I18N_ORIG.set(n,orig); n.nodeValue=out; }
+}
+const I18N_ATTRS=["placeholder","aria-label","title","alt"];
+function i18nAttr(el,a){
+  if(!el.hasAttribute(a)) return;
+  let rec=I18N_AT.get(el); if(!rec){ rec={}; I18N_AT.set(el,rec); }
+  const cur=el.getAttribute(a);
+  if(rec[a]&&cur===rec[a].set) { /* ours: re-evaluate from the original */ }
+  else rec[a]={orig:cur,set:cur};
+  const orig=rec[a].orig;
+  let out=orig;
+  if(I18N.lang!=="en"){ const tr=i18nTr(orig,I18N.lang); if(tr!==null) out=tr; }
+  if(out!==cur) el.setAttribute(a,out);
+  rec[a].set=out;
+}
+function i18nSub(root){
+  if(root.nodeType===3){ i18nNode(root); return; }
+  if(root.nodeType!==1) return;
+  const els=[root].concat(Array.prototype.slice.call(root.querySelectorAll("[placeholder],[aria-label],[title],[alt]")));
+  els.forEach(e=>I18N_ATTRS.forEach(a=>i18nAttr(e,a)));
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT); const list=[];
+  while(w.nextNode()) list.push(w.currentNode);
+  list.forEach(i18nNode);
+}
+new MutationObserver(ms=>{
+  for(const m of ms){
+    if(m.type==="childList") m.addedNodes.forEach(i18nSub);
+    else if(m.type==="attributes") i18nAttr(m.target,m.attributeName);
+  }
+}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:I18N_ATTRS});
+function i18nSet(lang,save){
+  if(lang!=="en"&&lang!=="fr"&&lang!=="ar") lang="en";
+  I18N.lang=lang;
+  Object.assign(STR,STR_EN);
+  if(lang!=="en"){ const idx=lang==="fr"?0:1; for(const k in I18N_DATA.k) STR[k]=I18N_DATA.k[k][idx]; }
+  const root=document.documentElement; root.lang=lang; root.dir=lang==="ar"?"rtl":"ltr";
+  document.title="CoursePace \u2014 "+t("app.tagline");
+  if(save){ try{ localStorage.setItem("coursepace.lang",lang); }catch(e){} }
+  i18nSub(document.body);
+  const b=document.querySelector(".lang-btn");
+  if(b){ b.textContent=lang==="ar"?"ع":lang.toUpperCase(); b.setAttribute("aria-label",t("settings.lang")); }
+  if(save) render();
+}
+function i18nChoices(){
+  return I18N.list.map(c=>'<button type="button" class="choice-card lang-opt'+(I18N.lang===c[0]?" selected":"")+'" data-action="lang-set" data-lang="'+c[0]+'" lang="'+c[0]+'"><span class="choice-title">'+c[1]+'</span></button>').join("");
+}
+(function(){
+  const hb=document.createElement("button");
+  hb.type="button"; hb.className="lang-btn"; hb.setAttribute("data-action","lang-menu");
+  const h=document.querySelector(".header-inner"); if(h) h.appendChild(hb);
+})();
+const _i18nSettings=settingsHTML, _i18nAct=handleAction;
+settingsHTML=function(){
+  return _i18nSettings().replace('<div class="card">',()=>'<div class="card" style="margin-bottom:16px"><h2>'+esc(t("settings.lang"))+'</h2><div class="lang-row">'+i18nChoices()+'</div></div><div class="card">');
+};
+handleAction=function(action,el){
+  if(action==="lang-menu"){ modalConfirm=null; openModal('<h2 class="modal-title">'+esc(t("settings.lang"))+'</h2><div class="cu-opts">'+i18nChoices()+'</div><div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="modal-cancel">'+esc(t("common.close"))+'</button></div>'); return; }
+  if(action==="lang-set"){ closeModal(); i18nSet(el.dataset.lang,true); return; }
+  return _i18nAct(action,el);
+};
+(function(){
+  let L=""; try{ L=localStorage.getItem("coursepace.lang")||""; }catch(e){}
+  if(!L){ const nl=String((navigator.languages&&navigator.languages[0])||navigator.language||"en").toLowerCase(); L=nl.indexOf("ar")===0?"ar":nl.indexOf("fr")===0?"fr":"en"; }
+  i18nSet(L,false);
+})();
+
+/* ===== PATCH P7: Progress Forecast (paste right before init(); after P6) ===== */
+const FC_MIN_DAYS=3, FC_WINDOW=28, FC_MAX_DAYS=365;
+(function(){
+  const K={
+    "fc.title":["Progress forecast","Prévision de progression","توقّع التقدّم"],
+    "fc.sub":["Based on your real pace over the last 28 days.","D’après votre rythme réel des 28 derniers jours.","بناءً على وتيرتك الفعلية خلال آخر 28 يومًا."],
+    "fc.need":["Not enough data yet: {d}/{r} study days logged. Log a few more sessions to see a forecast.","Pas encore assez de données : {d}/{r} jours d’étude enregistrés. Enregistrez quelques séances de plus pour voir une prévision.","لا توجد بيانات كافية بعد: {d}/{r} أيام دراسة مسجَّلة. سجِّل بضع حصص أخرى لرؤية التوقّع."],
+    "fc.finish":["Forecast finish {date}","Fin prévue le {date}","النهاية المتوقعة {date}"],
+    "fc.pace":["{m} per week","{m} par semaine","{m} في الأسبوع"],
+    "fc.far":["More than a year at this pace","Plus d’un an à ce rythme","أكثر من سنة بهذه الوتيرة"],
+    "fc.ahead":["{n}d ahead of target","{n} j d’avance","قبل الموعد بـ {n} ي"],
+    "fc.on":["On target","Dans les temps","في الموعد"],
+    "fc.late":["{n}d past target","{n} j de retard","متأخرة {n} ي"],
+    "fc.note":["An estimate from your recent pace. Not a guarantee.","Une estimation d’après votre rythme récent. Pas une garantie.","تقدير مبني على وتيرتك الأخيرة، وليس ضمانًا."]
+  };
+  for(const k in K){ STR_EN[k]=K[k][0]; I18N_DATA.k[k]=[K[k][1],K[k][2]]; }
+  i18nSet(I18N.lang,false);
+})();
+function fcCalc(c,today){
+  const start=S.addDaysStr(today,-(FC_WINDOW-1));
+  const list=state.sessions.filter(s=>s.courseId===c.id&&s.status==="done"&&s.date>=start&&s.date<=today);
+  const days=Array.from(new Set(list.map(s=>s.date))).sort();
+  const total=list.reduce((a,s)=>a+s.minutes,0);
+  if(days.length<FC_MIN_DAYS||!(total>0)) return {ok:false,days:days.length};
+  const span=Math.max(7,S.diffDays(days[0],today)+1);
+  const perDay=total/span, wk=perDay*7;
+  const left=Math.ceil(S.computeStats(c).remEffort/perDay);
+  if(left>FC_MAX_DAYS) return {ok:true,far:true,wk};
+  return {ok:true,far:false,wk,finish:S.addDaysStr(today,left)};
+}
+function fcRow(c,today){
+  const d=fcCalc(c,today); let sub="", ch="";
+  if(!d.ok) sub=t("fc.need",{d:d.days,r:FC_MIN_DAYS});
+  else if(d.far) sub=t("fc.far")+" · "+t("fc.pace",{m:S.fmtMin(d.wk)});
+  else {
+    sub=t("fc.finish",{date:fmtDate(d.finish)})+" · "+t("fc.pace",{m:S.fmtMin(d.wk)});
+    if(c.targetDate){ const diff=S.diffDays(d.finish,c.targetDate); ch=diff>0?chip(t("fc.ahead",{n:diff}),"chip-done"):diff===0?chip(t("fc.on"),"chip-done"):chip(t("fc.late",{n:-diff}),"chip-missed"); }
+  }
+  return '<div class="cu-row"><span class="dot c'+(c.colorIndex%6)+'"></span><div class="cu-row-main"><span class="cu-row-title">'+esc(c.title)+'</span><span class="cu-row-sub fc-sub">'+esc(sub)+'</span></div>'+ch+'</div>';
+}
+function fcCard(){
+  const list=activeWithWork(); if(!list.length) return "";
+  const today=S.todayStr();
+  return '<div class="card fc-card no-print"><h2>'+esc(t("fc.title"))+'</h2><p class="muted small">'+esc(t("fc.sub"))+'</p><div class="cu-rows">'+list.map(c=>fcRow(c,today)).join("")+'</div><p class="muted small" style="margin-top:10px">'+esc(t("fc.note"))+'</p></div>';
+}
+const _fcDash=dashboardHTML;
+dashboardHTML=function(){
+  const h=_fcDash(), f=fcCard(); if(!f) return h;
+  const i=h.lastIndexOf("</div>"); return h.slice(0,i)+f+h.slice(i);
+};
+
+init();
+</script>
+</body>
+</html>
