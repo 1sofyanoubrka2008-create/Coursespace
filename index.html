@@ -531,6 +531,13 @@ body:not(.is-landing) .lang-btn{display:none}
 .fc-sub{white-space:normal;line-height:1.4}
 .fc-card .cu-row{align-items:flex-start}
 body[data-view="dashboard"] .app-wrap>.fc-card{order:3}
+/* ===== PATCH N7: Install experience ===== */
+.ins-card{display:flex;align-items:flex-start;flex-wrap:wrap;gap:14px;background:linear-gradient(110deg,rgba(112,70,216,.08),rgba(242,161,122,.16));border-color:var(--line-2);padding:16px 18px;margin-bottom:16px}
+.ins-card .catchup-body{flex:1 1 200px}
+.ins-actions{display:flex;flex-wrap:wrap;gap:8px;width:100%}
+@media (min-width:640px){.ins-actions{width:auto;align-self:center}}
+body[data-view="dashboard"] .app-wrap>.ins-card{order:0}
+.ins-steps{margin:0;padding-inline-start:22px;display:flex;flex-direction:column;gap:8px;color:var(--body-c);font-size:15px}
 </style>
 </head>
 <body data-view="welcome" class="is-landing">
@@ -2474,6 +2481,123 @@ const _fcDash=dashboardHTML;
 dashboardHTML=function(){
   const h=_fcDash(), f=fcCard(); if(!f) return h;
   const i=h.lastIndexOf("</div>"); return h.slice(0,i)+f+h.slice(i);
+};
+
+/* ===== PATCH P8: Install experience (paste right before init(); after P7) ===== */
+const INS_KEY="coursepace.install.v1", INS_SNOOZE_DAYS=14, INS_MAX_DISMISS=3;
+let insDeferred=null;
+(function(){
+  const K={
+    "ins.title":["Take CoursePace with you","Emportez CoursePace partout","خذ CoursePace معك"],
+    "ins.desc":["Install the app on your device for quick access to your learning plan.","Installez l’application sur votre appareil pour accéder rapidement à votre plan d’apprentissage.","ثبّت التطبيق على جهازك للوصول السريع إلى خطة تعلّمك."],
+    "ins.btn":["Install CoursePace","Installer CoursePace","ثبّت CoursePace"],
+    "ins.later":["Maybe later","Plus tard","ربما لاحقًا"],
+    "ins.how":["Show me how","Voir comment faire","أرني الطريقة"],
+    "ins.done":["CoursePace is installed.","CoursePace est installée.","تم تثبيت CoursePace."],
+    "ins.settings":["Install app","Installer l’application","تثبيت التطبيق"],
+    "ins.s.installed":["CoursePace is installed and running as an app.","CoursePace est installée et fonctionne comme une application.","CoursePace مثبَّتة وتعمل كتطبيق."],
+    "ins.s.ready":["Your browser can install CoursePace on this device.","Votre navigateur peut installer CoursePace sur cet appareil.","يستطيع متصفحك تثبيت CoursePace على هذا الجهاز."],
+    "ins.s.ios":["On iPhone, use Safari: Share → Add to Home Screen.","Sur iPhone, utilisez Safari : Partager → Sur l’écran d’accueil.","على iPhone استخدم Safari: مشاركة ← إضافة إلى الشاشة الرئيسية."],
+    "ins.s.android":["If your browser doesn’t show an install button, use its menu to install the app or add it to your home screen.","Si votre navigateur n’affiche pas de bouton d’installation, utilisez son menu pour installer l’application ou l’ajouter à l’écran d’accueil.","إن لم يعرض متصفحك زر تثبيت، فاستخدم قائمته لتثبيت التطبيق أو إضافته إلى الشاشة الرئيسية."],
+    "ins.s.desktop":["This browser doesn’t offer one-tap install here. Chrome and Edge usually do.","Ce navigateur ne propose pas l’installation en un geste ici. Chrome et Edge le font généralement.","هذا المتصفح لا يعرض التثبيت بنقرة واحدة هنا. متصفحا Chrome وEdge يفعلان ذلك عادةً."],
+    "ins.s.insecure":["Installing needs a secure (HTTPS) page and offline support, which aren’t available here.","L’installation nécessite une page sécurisée (HTTPS) et la prise en charge hors ligne, indisponibles ici.","التثبيت يحتاج صفحة آمنة (HTTPS) ودعم العمل دون إنترنت، وهما غير متاحين هنا."],
+    "ins.modal.title":["Install CoursePace","Installer CoursePace","تثبيت CoursePace"],
+    "ins.ios.note":["This works in Safari.","Cela fonctionne dans Safari.","هذا يعمل في Safari."],
+    "ins.ios.1":["Tap the Share button in Safari.","Touchez le bouton Partager dans Safari.","اضغط زر المشاركة في Safari."],
+    "ins.ios.2":["Scroll down and tap “Add to Home Screen”.","Faites défiler et touchez « Sur l’écran d’accueil ».","مرّر للأسفل واضغط «إضافة إلى الشاشة الرئيسية»."],
+    "ins.ios.3":["Tap “Add”.","Touchez « Ajouter ».","اضغط «إضافة»."],
+    "ins.and.note":["Use Chrome on Android. Other browsers may word these options slightly differently.","Utilisez Chrome sur Android. Les autres navigateurs peuvent formuler ces options un peu différemment.","استخدم Chrome على أندرويد. قد تختلف صياغة هذه الخيارات قليلًا في المتصفحات الأخرى."],
+    "ins.and.1":["Open the browser menu (⋮).","Ouvrez le menu du navigateur (⋮).","افتح قائمة المتصفح (⋮)."],
+    "ins.and.2":["Tap “Install app” or “Add to Home screen”.","Touchez « Installer l’application » ou « Ajouter à l’écran d’accueil ».","اضغط «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»."],
+    "ins.and.3":["Confirm.","Confirmez.","أكّد."]
+  };
+  for(const k in K){ STR_EN[k]=K[k][0]; I18N_DATA.k[k]=[K[k][1],K[k][2]]; }
+  i18nSet(I18N.lang,false);
+})();
+function insLoad(){ try{ const o=JSON.parse(localStorage.getItem(INS_KEY)||"{}"); return {d:Number(o.d)||0,n:Number(o.n)||0,i:o.i===true}; }catch(e){ return {d:0,n:0,i:false}; } }
+function insSave(o){ try{ localStorage.setItem(INS_KEY,JSON.stringify(o)); }catch(e){} }
+function insStandalone(){
+  try{
+    if(window.navigator.standalone===true) return true;
+    if(!window.matchMedia) return false;
+    return ["standalone","minimal-ui","fullscreen"].some(m=>window.matchMedia("(display-mode: "+m+")").matches);
+  }catch(e){ return false; }
+}
+function insPlatform(){
+  const ua=navigator.userAgent||"";
+  const ios=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+  return {ios, safari:ios&&/Safari/.test(ua)&&!/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua), android:/Android/i.test(ua)};
+}
+function insSecure(){ return window.isSecureContext===true&&/^https?:$/.test(location.protocol)&&"serviceWorker" in navigator; }
+function insMode(){
+  if(insStandalone()) return "installed";
+  if(!insSecure()) return "insecure";
+  if(insDeferred) return "ready";
+  const p=insPlatform();
+  return p.ios?"ios":p.android?"android":"desktop";
+}
+function insShouldPromote(){
+  const m=insMode();
+  if(m!=="ready"&&!(m==="ios"&&insPlatform().safari)) return false;
+  const s=insLoad();
+  if(s.i||s.n>=INS_MAX_DISMISS) return false;
+  if(s.d&&Date.now()-s.d<INS_SNOOZE_DAYS*864e5) return false;
+  return true;
+}
+function insCard(){
+  if(!insShouldPromote()) return "";
+  const main=insMode()==="ready"
+    ?'<button type="button" class="btn btn-primary btn-sm" data-action="ins-install">'+icon("download")+esc(t("ins.btn"))+'</button>'
+    :'<button type="button" class="btn btn-primary btn-sm" data-action="ins-how">'+esc(t("ins.how"))+'</button>';
+  return '<div class="card ins-card no-print"><div class="catchup-ic">'+icon("download")+'</div><div class="catchup-body"><strong>'+esc(t("ins.title"))+'</strong><span>'+esc(t("ins.desc"))+'</span></div><div class="ins-actions">'+main+'<button type="button" class="btn btn-ghost btn-sm" data-action="ins-later">'+esc(t("ins.later"))+'</button></div></div>';
+}
+function insSettingsCard(){
+  const m=insMode();
+  const act=m==="ready"?'<div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-primary" data-action="ins-install">'+icon("download")+esc(t("ins.btn"))+'</button></div>'
+    :(m==="ios"||m==="android")?'<div class="btn-row" style="margin-top:12px"><button type="button" class="btn btn-secondary" data-action="ins-how">'+esc(t("ins.how"))+'</button></div>':"";
+  return '<div class="card ins-settings" style="margin-bottom:16px"><h2>'+esc(t("ins.settings"))+'</h2><p class="muted" style="margin-top:6px">'+esc(t("ins.s."+m))+'</p>'+act+'</div>';
+}
+function insHowModal(){
+  const ios=insPlatform().ios, p=ios?"ins.ios.":"ins.and.";
+  openModal('<h2 class="modal-title">'+esc(t("ins.modal.title"))+'</h2><p class="modal-body">'+esc(t(p+"note"))+'</p><ol class="ins-steps"><li>'+esc(t(p+"1"))+'</li><li>'+esc(t(p+"2"))+'</li><li>'+esc(t(p+"3"))+'</li></ol><div class="modal-actions"><button type="button" class="btn btn-primary" data-action="modal-cancel">'+esc(t("common.close"))+'</button></div>');
+}
+function insRefresh(){
+  if(!route||(route.view!=="dashboard"&&route.view!=="settings")) return;
+  const a=document.activeElement, dlg=document.getElementById("modal");
+  if((a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))||(dlg&&dlg.open)) return;
+  render();
+}
+function insSnooze(count){ const s=insLoad(); s.d=Date.now(); if(count) s.n+=1; insSave(s); insRefresh(); }
+async function insInstall(){
+  const ev=insDeferred;
+  if(!ev){ insHowModal(); return; }
+  insDeferred=null;
+  try{
+    ev.prompt();
+    const r=await ev.userChoice;
+    insSnooze(!r||r.outcome!=="accepted");
+  }catch(e){ insRefresh(); }
+}
+window.addEventListener("beforeinstallprompt",e=>{ e.preventDefault(); insDeferred=e; insRefresh(); });
+window.addEventListener("appinstalled",()=>{
+  insDeferred=null; const s=insLoad(); s.i=true; insSave(s);
+  toast(t("ins.done"),"success"); insRefresh();
+});
+try{ const mq=window.matchMedia("(display-mode: standalone)"); if(mq.addEventListener) mq.addEventListener("change",insRefresh); }catch(e){}
+const _insDash=dashboardHTML, _insSet=settingsHTML, _insAct=handleAction;
+dashboardHTML=function(){
+  const h=_insDash(), c=insCard(); if(!c) return h;
+  return h.replace('<div class="metrics">',()=>c+'<div class="metrics">');
+};
+settingsHTML=function(){
+  const h=_insSet(), c=insSettingsCard();
+  return h.replace('<div class="card" style="margin-bottom:16px"><h2>',()=>c+'<div class="card" style="margin-bottom:16px"><h2>');
+};
+handleAction=function(action,el){
+  if(action==="ins-install"){ insInstall(); return; }
+  if(action==="ins-how"){ insHowModal(); return; }
+  if(action==="ins-later"){ insSnooze(true); return; }
+  return _insAct(action,el);
 };
 
 init();
